@@ -1097,6 +1097,22 @@ Webhooks receiver, not a universal guarantee about provider HTTP stacks or
 proxy handling. No redirects or non-loopback destinations are contacted;
 the observer still cannot prove external exactly-once effects.
 
+### Opt-in identical duplicate wire event-ID rejection
+
+Set `"rejectIdenticalWireEventIdRetry": true` to reject two separate
+physical `webhook-id` HTTP fields even when their text values are **identical**.
+The direct Node HTTP client preserves both fields rather than collapsing them
+into one logical value. Under this declared strict single-field receiver policy,
+the signed duplicate-field request must return a configured 4xx before any
+effect or event-ID reservation. The same signed body, timestamp and HMAC then
+arrive under one physical ID field and must process once; replay must dedupe.
+
+A deliberately unsafe receiver that accepts equal duplicate fields, one that
+poisons the rejected ID's cache, and one that commits before rejecting are all
+detected by local negative fixtures. This is a **local adapter policy**, not a
+universal rule for webhook providers or intermediaries. Only receiver-reported
+counts are observed; no non-loopback endpoint is contacted.
+
 ### Opt-in duplicate wire timestamp rejection and retry
 
 Set `"rejectDuplicateWireTimestampRetry": true` to detect receivers that
