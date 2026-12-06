@@ -126,6 +126,34 @@ test('SARIF redacts unknown valid-format scenarios without hiding legitimate rul
   assert.deepEqual(run.properties.coverage, expected.map((id) => id.slice(4).toLowerCase()));
 });
 
+test('SARIF retains the newly recovered equal-duplicate wire-ID finding', async () => {
+  await withReceiver({ unsafeAcceptIdenticalDuplicateWireEventId: true }, async (config) => {
+    const output = await runCli({ ...config, rejectIdenticalWireEventIdRetry: true });
+    assert.equal(output.code, 1, output.stderr);
+    const run = JSON.parse(output.stdout).runs[0];
+    assert.deepEqual(run.results.map(({ ruleId }) => ruleId),
+      ['WFL_IDENTICAL_DUPLICATE_WIRE_EVENT_ID_RETRY']);
+    assert.ok(run.properties.coverage.includes('identical_duplicate_wire_event_id_retry'));
+    assert.ok(!run.properties.coverage.includes('redacted_invalid_scenario'));
+    assert.ok(!output.stdout.includes(secret));
+  });
+});
+
+test('SARIF safely groups distinct unknown names without exposing them', async () => {
+  const { toSarif } = await import('../src/sarif.mjs');
+  const sarif = toSarif({ success: false, caveat: 'private_caveat_marker', scenarios: [
+    { scenario: 'private_alpha_marker', passed: false },
+    { scenario: 'private_beta_marker', passed: false },
+    { scenario: 'valid_delivery', passed: true },
+  ] });
+  const run = sarif.runs[0];
+  assert.deepEqual(run.tool.driver.rules.map(({ id }) => id),
+    ['WFL_REDACTED_INVALID_SCENARIO', 'WFL_VALID_DELIVERY']);
+  assert.deepEqual(run.results.map(({ ruleId }) => ruleId),
+    ['WFL_REDACTED_INVALID_SCENARIO', 'WFL_REDACTED_INVALID_SCENARIO']);
+  assert.doesNotMatch(JSON.stringify(sarif), /private_(alpha|beta|caveat)_marker/);
+});
+
 test('CLI --format sarif emits parseable SARIF for a passing receiver', async () => {
   await withReceiver({}, async (config) => {
     const output = await runCli(config);

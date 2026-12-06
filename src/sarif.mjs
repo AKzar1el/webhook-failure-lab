@@ -18,7 +18,8 @@ const knownScenarioIds = new Set(`
   duplicate_wire_content_encoding_retry duplicate_wire_content_type_retry
   duplicate_wire_event_id_retry duplicate_wire_signature_retry duplicate_wire_timestamp_retry
   future_cached_duplicate_signature future_signed_timestamp invalid_signed_event_schema_retry
-  invalid_utf8_signed_retry json_charset_content_type keep_alive_connection_isolation
+  identical_duplicate_wire_event_id_retry invalid_utf8_signed_retry
+  json_charset_content_type keep_alive_connection_isolation
   lost_ack_after_commit malformed_gzip_retry malformed_signed_payload_retry
   missing_event_id_retry missing_signature_retry missing_timestamp_retry mixed_case_header_replay
   multi_signature_header noncanonical_signed_timestamp out_of_order_state_transition
@@ -52,7 +53,13 @@ export function toSarif(result) {
     throw new TypeError('SARIF export requires a completed webhook lab result');
   }
 
-  const scenarios = [...new Set(result.scenarios.map((item) => safeScenario(item.scenario)))];
+  // Preserve the existing collision check before redacting untrusted names.
+  // The error is static; no raw scenario name is exported.
+  const rawScenarios = [...new Set(result.scenarios.map((item) => item.scenario))];
+  if (new Set(rawScenarios.map(ruleId)).size !== rawScenarios.length) {
+    throw new TypeError('SARIF export requires unique scenario rule IDs');
+  }
+  const scenarios = [...new Set(rawScenarios.map(safeScenario))];
   const rules = scenarios.map((scenario) => ({
     id: ruleId(scenario),
     shortDescription: { text: `Webhook receiver contract: ${scenario}` },
