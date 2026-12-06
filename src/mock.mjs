@@ -268,6 +268,11 @@ export async function startMock({ secret, previousSecret, retiredSecret, tenantB
     }
     const duplicateWireContentType = wireContentTypes.length > 1 &&
       typeof id === 'string' && id.startsWith('wfl_dupctype_');
+    // Node can discard repeated Content-Type fields in req.headers. Reject
+    // ordinary ambiguous envelopes before authentication or dedupe side effects.
+    if (wireContentTypes.length > 1 && !duplicateWireContentType) {
+      res.writeHead(400); res.end('ambiguous physical content type'); return;
+    }
     const duplicateWireContentEncoding = wireContentEncodings.length > 1 &&
       typeof id === 'string' && id.startsWith('wfl_dupencoding_');
     const headerCaseProbe = typeof id === 'string' && id.startsWith('wfl_headercase_');
