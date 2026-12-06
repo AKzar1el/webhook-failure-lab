@@ -51,3 +51,22 @@ test('allows only local HTTP loopback', () => {
     assert.throws(() => requireLoopbackUrl(url));
   }
 });
+
+test('requires explicit loopback URL authority without ambiguous normalization', () => {
+  for (const url of [
+    'http:localhost:3123/webhook', 'http:///localhost:3123/webhook',
+    'http://@localhost:3123/webhook', 'http://:@localhost:3123/webhook',
+    'http://local\thost:3123/webhook', 'http://localhost:3123\\webhook',
+  ]) {
+    assert.throws(() => requireLoopbackUrl(url), TypeError, url);
+  }
+  assert.equal(requireLoopbackUrl('HTTP://localhost:3123/path@name?q=a%20b'),
+    'http://localhost:3123/path@name?q=a%20b');
+});
+
+test('loopback URL validation never coerces caller-supplied objects', () => {
+  let coerced = false;
+  const endpoint = { toString() { coerced = true; return 'http://localhost:3123/webhook'; } };
+  assert.throws(() => requireLoopbackUrl(endpoint), TypeError);
+  assert.equal(coerced, false);
+});
