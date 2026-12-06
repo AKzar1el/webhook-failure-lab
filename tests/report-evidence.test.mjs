@@ -12,6 +12,16 @@ test('dense bounded observations remain in evidence', () => {
   assert.deepEqual(evidenceFor(report), report);
 });
 
+test('CI evidence excludes impossible HTTP statuses without losing valid observations', () => {
+  const invalid = { httpStatus: -1, httpStatuses: [200, 999], observedProcessedCount: 2 };
+  assert.deepEqual(evidenceFor(invalid), { observedProcessedCount: 2 });
+  for (const status of [0, 99, 600, 999]) {
+    assert.deepEqual(evidenceFor({ httpStatus: status }), {});
+  }
+  const valid = { httpStatus: 100, httpStatuses: [100, 599] };
+  assert.deepEqual(evidenceFor(valid), valid);
+});
+
 test('CI evidence never exports a field with the wrong primitive type', () => {
   const report = {
     httpStatus: true,
@@ -42,4 +52,22 @@ test('valid typed CI evidence remains unchanged', () => {
     observedResourceVersions: [1, 3], expectedResourceVersions: [3],
   };
   assert.deepEqual(evidenceFor(report), report);
+});
+
+test('CI evidence omits negative counts and resource versions without hiding valid zeros', () => {
+  const observations = {
+    httpStatus: 200, retryAfterZero: false,
+    observedProcessedCount: -1, expectedProcessedCount: -2,
+    observedCounts: [0, -3],
+    observedResourceVersion: -1, expectedResourceVersion: -2,
+    observedResourceVersions: [1, -1], expectedResourceVersions: [-2],
+  };
+  assert.deepEqual(evidenceFor(observations), { httpStatus: 200, retryAfterZero: false });
+  const zeros = {
+    observedProcessedCount: 0, expectedProcessedCount: 0,
+    observedCounts: [0, 1], observedResourceVersion: 0,
+    expectedResourceVersion: 0, observedResourceVersions: [0, 1],
+    expectedResourceVersions: [0],
+  };
+  assert.deepEqual(evidenceFor(zeros), zeros);
 });

@@ -14,8 +14,8 @@ export function keyFromSecret(secret) {
 }
 
 export function sign({ secret, id, timestamp, body }) {
-  if (!id || !/^[A-Za-z0-9_-]+$/.test(id) || !Number.isSafeInteger(timestamp) ||
-      (typeof body !== 'string' && !Buffer.isBuffer(body))) {
+  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(id) || !Number.isSafeInteger(timestamp) ||
+      timestamp < 0 || (typeof body !== 'string' && !Buffer.isBuffer(body))) {
     throw new TypeError('Invalid signed webhook metadata or raw body');
   }
   const digest = createHmac('sha256', keyFromSecret(secret))
@@ -26,6 +26,12 @@ export function sign({ secret, id, timestamp, body }) {
 }
 
 export function verify({ secret, id, timestamp, body, signature, now = Math.floor(Date.now() / 1000), tolerance = 300 }) {
+  // Reject invalid freshness inputs before arithmetic can coerce them or yield NaN.
+  // Positive Infinity is reserved for the explicit freshness-disabled test fixtures.
+  if (!Number.isFinite(now) || typeof tolerance !== 'number' ||
+      Number.isNaN(tolerance) || tolerance < 0) {
+    return false;
+  }
   // The timestamp is part of the signed header text. Numeric normalization would
   // accept altered wire values (e.g. leading zeros or a decimal suffix).
   if ((typeof timestamp !== 'number' && typeof timestamp !== 'string') ||

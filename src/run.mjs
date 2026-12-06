@@ -43,14 +43,16 @@ function postWithMixedCaseWebhookHeaders(endpoint, { id, timestamp, signature, b
   });
 }
 
-function postWithDuplicateWireId(endpoint, { id, timestamp, signature, body, signal }) {
+function postWithDuplicateWireId(endpoint, {
+  id, timestamp, signature, body, signal, identical = false,
+}) {
   // fetch coalesces duplicate header fields. Node's HTTP client emits two physical
   // webhook-id fields, while the already-validated URL remains loopback-only.
   return new Promise((resolve, reject) => {
     const outgoing = httpRequest(requireLoopbackUrl(endpoint), {
       method: 'POST', signal,
       headers: { 'content-type': 'application/json',
-        'webhook-id': [id, `${id}_other`],
+        'webhook-id': [id, identical ? id : `${id}_other`],
         'webhook-timestamp': String(timestamp), 'webhook-signature': signature },
     }, (response) => {
       response.resume();
@@ -359,6 +361,11 @@ function checkOptions(config, secret, previousSecret, retiredSecret, tenantBSecr
       typeof rejectDuplicateWireEventIdRetry !== 'boolean') {
     throw new TypeError('rejectDuplicateWireEventIdRetry must be a boolean');
   }
+  const rejectIdenticalWireEventIdRetry = config.rejectIdenticalWireEventIdRetry;
+  if (rejectIdenticalWireEventIdRetry !== undefined &&
+      typeof rejectIdenticalWireEventIdRetry !== 'boolean') {
+    throw new TypeError('rejectIdenticalWireEventIdRetry must be a boolean');
+  }
   const rejectDuplicateWireTimestampRetry = config.rejectDuplicateWireTimestampRetry;
   if (rejectDuplicateWireTimestampRetry !== undefined &&
       typeof rejectDuplicateWireTimestampRetry !== 'boolean') {
@@ -589,7 +596,7 @@ function checkOptions(config, secret, previousSecret, retiredSecret, tenantBSecr
   }
   return { endpoint, observer, successStatus, rejectionStatuses, timeoutMs,
     asyncAckDelivery, asyncAckWaitMs,
-    rejectWrongContentTypeRetry, rejectWrongHttpMethodRetry,
+    rejectMalformedSignedPayload, rejectWrongContentTypeRetry, rejectWrongHttpMethodRetry,
     rejectUnsupportedContentEncodingRetry,
     acceptJsonCharsetContentType, rawJsonSignatureBytes,
     rejectInvalidSignedEventSchema, rejectDuplicateJsonDataKey,
@@ -597,7 +604,7 @@ function checkOptions(config, secret, previousSecret, retiredSecret, tenantBSecr
     rejectMalformedGzipRetry,
     retryAfterRejectedSignature, rejectMissingSignatureRetry, rejectUnsupportedSignatureVersion,
     rejectMissingTimestampRetry,
-    rejectMissingEventIdRetry, rejectDuplicateWireEventIdRetry,
+    rejectMissingEventIdRetry, rejectDuplicateWireEventIdRetry, rejectIdenticalWireEventIdRetry,
     rejectDuplicateWireTimestampRetry, rejectDuplicateWireSignatureRetry,
     rejectDuplicateWireContentTypeRetry, rejectDuplicateWireContentEncodingRetry,
     chunkedSignedUtf8Replay, mixedCaseWebhookHeaders, keepAliveConnectionIsolation,
@@ -618,7 +625,7 @@ function checkOptions(config, secret, previousSecret, retiredSecret, tenantBSecr
     rejectFutureSignedTimestamp, rejectFutureDuplicateSignature, rejectNoncanonicalTimestamp,
     rejectTamperedDuplicateSignature, rejectUnsignedCachedDuplicate,
     rejectTamperedEventId, rejectStaleDuplicateSignature,
-    rejectUnauthenticatedCollision,
+    rejectUnauthenticatedCollision, versionedOutOfOrderUpdates,
     restartAfterCommit, crashAfterPersist, crashBeforeCommit, parallelCrashRecoveryRetries,
     retentionWindowSeconds };
 }
@@ -739,7 +746,7 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     expectedCount = expectedProcessedCount;
   }
 
-  if (config.rejectMalformedSignedPayload) {
+  if (options.rejectMalformedSignedPayload) {
     const malformedId = `wfl_malformed_${randomUUID().replaceAll('-', '')}`;
     const malformedBody = '{"type":"test.created","data":';
     const correctedBody = JSON.stringify({ type: 'test.created',
@@ -1198,6 +1205,38 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const httpStatuses = [ambiguous.status, corrected.status, replay.status];
     const observedCounts = [afterAmbiguous, afterCorrected, afterReplay];
     reports.push({ scenario: 'duplicate_wire_event_id_retry',
+      passed: options.rejectionStatuses.includes(httpStatuses[0]) &&
+        httpStatuses[1] === options.successStatus &&
+        httpStatuses[2] === options.successStatus &&
+        observedCounts[0] === expectedCount &&
+        observedCounts[1] === expectedProcessedCount &&
+        observedCounts[2] === expectedProcessedCount,
+      httpStatuses, observedCounts, expectedProcessedCount });
+    expectedCount = expectedProcessedCount;
+  }
+
+  if (options.rejectIdenticalWireEventIdRetry) {
+    const eventId = `wfl_eqdupheader_${randomUUID().replaceAll('-', '')}`;
+    const rawBody = JSON.stringify({ type: 'test.created',
+      timestamp: new Date(now * 1000).toISOString(), data: { id: eventId } });
+    const signature = sign({ secret, id: eventId, timestamp: now, body: rawBody });
+    const headers = { 'content-type': 'application/json', 'webhook-id': eventId,
+      'webhook-timestamp': String(now), 'webhook-signature': signature };
+    const duplicate = await postWithDuplicateWireId(options.endpoint, {
+      id: eventId, timestamp: now, signature, body: rawBody, signal: timeout(), identical: true,
+    });
+    const afterDuplicate = await observe();
+    const send = () => request(options.endpoint, {
+      method: 'POST', redirect: 'manual', signal: timeout(), headers, body: rawBody,
+    });
+    const corrected = await send();
+    const afterCorrected = await observe();
+    const replay = await send();
+    const afterReplay = await observe();
+    const expectedProcessedCount = expectedCount + 1;
+    const httpStatuses = [duplicate.status, corrected.status, replay.status];
+    const observedCounts = [afterDuplicate, afterCorrected, afterReplay];
+    reports.push({ scenario: 'identical_duplicate_wire_event_id_retry',
       passed: options.rejectionStatuses.includes(httpStatuses[0]) &&
         httpStatuses[1] === options.successStatus &&
         httpStatuses[2] === options.successStatus &&
@@ -1796,7 +1835,7 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     expectedCount = expectedProcessedCount;
   }
 
-  if (config.versionedOutOfOrderUpdates) {
+  if (options.versionedOutOfOrderUpdates) {
     const resourceId = `wfl_version_resource_${randomUUID().replaceAll('-', '')}`;
     const makeVersion = (version) => {
       const messageId = `wfl_version_event_${randomUUID().replaceAll('-', '')}`;
