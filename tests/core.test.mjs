@@ -70,3 +70,19 @@ test('loopback URL validation never coerces caller-supplied objects', () => {
   assert.throws(() => requireLoopbackUrl(endpoint), TypeError);
   assert.equal(coerced, false);
 });
+
+test('loopback URL validation rejects ambiguous literal path and query characters', () => {
+  for (const url of [
+    'http://localhost:3123/web\nhook',
+    'http://localhost:3123/web\thook',
+    'http://localhost:3123/web\rhook',
+    'http://localhost:3123/webhook\u0000',
+    'http://localhost:3123/webhook ',
+    'http://localhost:3123/path\\webhook',
+    'http://localhost:3123/webhook?q=a\tb',
+  ]) {
+    assert.throws(() => requireLoopbackUrl(url), TypeError, JSON.stringify(url));
+  }
+  const encoded = 'http://localhost:3123/path%5Cname?q=a%20b%09c';
+  assert.equal(requireLoopbackUrl(encoded), encoded);
+});
