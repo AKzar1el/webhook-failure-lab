@@ -594,7 +594,8 @@ function checkOptions(config, secret, previousSecret, retiredSecret, tenantBSecr
       throw new TypeError('tenantBSecret must be distinct from the other signing keys');
     }
   }
-  return { endpoint, observer, successStatus, rejectionStatuses, timeoutMs,
+  // Keep the validated rejection policy independent of caller mutations during awaits.
+  return { endpoint, observer, successStatus, rejectionStatuses: [...rejectionStatuses], timeoutMs,
     asyncAckDelivery, asyncAckWaitMs,
     rejectMalformedSignedPayload, rejectWrongContentTypeRetry, rejectWrongHttpMethodRetry,
     rejectUnsupportedContentEncodingRetry,

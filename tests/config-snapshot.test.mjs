@@ -35,3 +35,31 @@ test('opt-in probes use the validated config snapshot throughout an async run', 
     }
   }
 });
+
+test('rejection status policy cannot be widened after validation', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  const receiver = await startMock({ secret, unsafeAcknowledgeTamperedDuplicate: true });
+  try {
+    const rejectionStatuses = [400, 401, 403];
+    let changed = false;
+    const result = await runLab({ ...receiver.config, rejectionStatuses,
+      rejectTamperedDuplicateSignature: true }, { secret, request: (url, init) => {
+      if (!changed) {
+        changed = true;
+        rejectionStatuses.push(200);
+      }
+      return fetch(url, init);
+    } });
+
+    assert.equal(changed, true);
+    assert.equal(result.success, false);
+    assert.ok(result.scenarios.slice(0, 4).every((report) => report.passed));
+    const replay = result.scenarios.at(-1);
+    assert.equal(replay.scenario, 'tampered_duplicate_signature');
+    assert.deepEqual(replay.httpStatuses, [200, 200]);
+    assert.deepEqual(replay.observedCounts, [2, 2]);
+    assert.equal(replay.passed, false);
+  } finally {
+    await receiver.stop();
+  }
+});
