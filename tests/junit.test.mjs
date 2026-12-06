@@ -83,6 +83,24 @@ test('JUnit excludes untrusted scenario names and report strings', async () => {
   assert.ok(!xml.includes('debug'));
 });
 
+test('JUnit redacts unknown valid-format scenario IDs while retaining known ones', async () => {
+  const { toJunit } = await import('../src/junit.mjs');
+  const marker = 'synthetic_sensitive_token';
+  for (const passed of [true, false]) {
+    const xml = toJunit({ success: passed, scenarios: [
+      { scenario: marker, passed },
+      { scenario: 'valid_delivery', passed: true },
+      { scenario: 'identical_duplicate_wire_event_id_retry', passed: true },
+      { scenario: 'crash_before_commit_parallel_retries', passed: true },
+    ] });
+    assert.ok(!xml.includes(marker));
+    for (const name of ['redacted_invalid_scenario', 'valid_delivery',
+      'identical_duplicate_wire_event_id_retry', 'crash_before_commit_parallel_retries']) {
+      assert.ok(xml.includes(`name="${name}"`));
+    }
+  }
+});
+
 test('JUnit rejects empty or contradictory results instead of reporting a green suite', async () => {
   const { toJunit } = await import('../src/junit.mjs');
   const incomplete = [
@@ -157,5 +175,8 @@ test('JUnit rejects duplicate testcase identities instead of exporting ambiguous
   // Different untrusted labels can also collide after safeScenario redaction.
   assert.throws(() => toJunit(conflicting([
     report('invalid<one>', true), report('invalid<two>', false),
+  ])), /completed webhook lab result/);
+  assert.throws(() => toJunit(conflicting([
+    report('private_alpha_marker', true), report('private_beta_marker', false),
   ])), /completed webhook lab result/);
 });
