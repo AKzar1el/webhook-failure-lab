@@ -1,8 +1,10 @@
 export function requireLoopbackUrl(raw, label = 'endpoint') {
+  // Reject literal characters that WHATWG URL parsing can silently remove or rewrite.
+  if (typeof raw !== 'string' || /[\x00-\x20\x7f\\]/.test(raw)) {
+    throw new TypeError(`${label} must be an absolute URL without literal spaces, control characters or backslashes`);
+  }
   // Require an explicit authority before WHATWG URL normalization can repair it.
-  const authority = typeof raw === 'string'
-    ? /^[a-z][a-z0-9+.-]*:\/\/([^/?#\\\s]+)(?=[/?#]|$)/i.exec(raw)?.[1]
-    : undefined;
+  const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#\\\s]+)(?=[/?#]|$)/i.exec(raw)?.[1];
   if (!authority) throw new TypeError(`${label} must be an absolute URL`);
   let url;
   try { url = new URL(raw); } catch { throw new TypeError(`${label} must be an absolute URL`); }
