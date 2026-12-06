@@ -59,6 +59,20 @@ The retry adds a second observed effect; only `lost_ack_after_commit` fails
 and the CLI exits 1. The original four baseline checks still pass. This is
 a synthetic local fault adapter, not evidence of durable crash recovery.
 
+To compare both sides of the commit boundary in one offline run:
+
+```sh
+node scripts/demo.mjs --timeouts
+```
+
+The six passing checks include the four baseline cases and two intentionally
+timed-out requests. After a post-commit timeout, the observed count is already
+2 and the retry must leave it unchanged. Before a pre-commit timeout, the count
+is still 2; the corrected retry increments it to 3 and an exact replay leaves
+it at 3. Inspect `firstAttemptOutcome`, `retryHttpStatus` and the observed and
+expected counts. This synthetic demo uses the actual CLI and no external
+services. `--timeouts` and `--lost-ack` are mutually exclusive modes.
+
 ## Integrate a local receiver
 
 1. Run the application under test **locally** with the Standard Webhooks `whsec_` test secret from `WFL_SECRET`. Use a random synthetic key distinct from production credentials.
