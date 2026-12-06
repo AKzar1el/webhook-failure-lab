@@ -86,3 +86,16 @@ test('loopback URL validation rejects ambiguous literal path and query character
   const encoded = 'http://localhost:3123/path%5Cname?q=a%20b%09c';
   assert.equal(requireLoopbackUrl(encoded), encoded);
 });
+
+test('loopback URL validation rejects dot segments that rewrite the target path', () => {
+  for (const path of [
+    '/wrong/../webhook', '/./webhook', '/%2e/webhook',
+    '/%2E%2e/state', '/wrong/.%2E/webhook', '/wrong/%2e./webhook', '/wrong/..',
+  ]) {
+    assert.throws(() => requireLoopbackUrl(`http://localhost:3123${path}`), TypeError, path);
+  }
+  for (const path of ['/v1.2/webhook', '/%2ehidden/webhook', '/a%2Fb', '/webhook?q=../state']) {
+    const url = `http://localhost:3123${path}`;
+    assert.equal(requireLoopbackUrl(url), url);
+  }
+});
