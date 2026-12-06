@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { createServer } from 'node:http';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
+
+test('malformed observer JSON fails closed without echoing response fragments', async () => {
+  const marker = 'PRIVATE_42';
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  let observerRequests = 0;
+  let webhookRequests = 0;
+  const server = createServer((request, response) => {
+    if (request.method === 'GET') observerRequests++;
+    if (request.method === 'POST') webhookRequests++;
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(marker);
+  });
+  const directory = await mkdtemp(join(tmpdir(), 'wfl-observer-json-'));
+  try {
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const configPath = join(directory, 'config.json');
+    await writeFile(configPath, JSON.stringify({
+      endpoint: `${base}/webhook`, observer: `${base}/state`,
+    }));
+    for (const format of ['json', 'junit', 'sarif']) {
+      await assert.rejects(execFileAsync(process.execPath,
+        ['bin/wfl.mjs', 'run', configPath, '--format', format],
+        { env: { ...process.env, WFL_SECRET: secret } }), (error) => {
+        assert.equal(error.code, 2);
+        assert.ok(!error.stdout.includes(marker), format);
+        assert.ok(!error.stderr.includes(marker), format);
+        if (format === 'json') {
+          assert.equal(error.stdout, '');
+          assert.match(error.stderr, /Observer must return valid JSON/);
+        } else if (format === 'junit') {
+          assert.match(error.stdout, /<error type="execution">/);
+        } else {
+          assert.equal(JSON.parse(error.stdout).runs[0].invocations[0].executionSuccessful, false);
+        }
+        return true;
+      });
+    }
+    assert.equal(observerRequests, 3);
+    assert.equal(webhookRequests, 0);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) =>
+      error ? reject(error) : resolve()));
+    await rm(directory, { recursive: true });
+  }
+});

@@ -651,7 +651,14 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     if (resourceId !== undefined) target.searchParams.set('resourceId', resourceId);
     const response = await request(target, { method: 'GET', redirect: 'manual', signal: timeout() });
     if (response.status !== 200) throw new Error(`Observer returned HTTP ${response.status}`);
-    const result = await response.json();
+    let result;
+    try {
+      result = await response.json();
+    } catch (error) {
+      // JSON parser diagnostics may expose observer response contents.
+      if (!(error instanceof SyntaxError)) throw error;
+      throw new SyntaxError('Observer must return valid JSON');
+    }
     if (!Number.isSafeInteger(result?.processedCount) || result.processedCount < 0) {
       throw new Error('Observer must return non-negative integer processedCount');
     }
