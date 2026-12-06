@@ -49,7 +49,8 @@ export async function startMock({ secret, previousSecret, retiredSecret, tenantB
   unsafeCommitMissingTimestampBeforeReject = false,
   unsafeAcceptMissingEventId = false, unsafeCacheMissingEventId = false,
   unsafeCommitMissingEventIdBeforeReject = false,
-  unsafeAcceptDuplicateWireEventId = false, unsafeCacheDuplicateWireEventId = false,
+  unsafeAcceptDuplicateWireEventId = false, unsafeAcceptIdenticalDuplicateWireEventId = false,
+  unsafeCacheDuplicateWireEventId = false,
   unsafeCommitDuplicateWireEventIdBeforeReject = false,
   unsafeAcceptDuplicateWireTimestamp = false, unsafeAcceptLastDuplicateWireTimestamp = false,
   unsafeCacheDuplicateWireTimestamp = false,
@@ -116,6 +117,10 @@ export async function startMock({ secret, previousSecret, retiredSecret, tenantB
   unsafePrematureRetentionEviction = false, unsafeAcceptExpiredReplay = false,
   supportVersionedUpdates = true, unsafeApplyStaleVersionedUpdate = false,
   unsafeCommitStaleVersionBeforeReject = false } = {}) {
+  if (dedupeRetentionSeconds !== undefined &&
+      (!Number.isFinite(dedupeRetentionSeconds) || dedupeRetentionSeconds < 0)) {
+    throw new TypeError('dedupeRetentionSeconds must be a finite non-negative number');
+  }
   const seen = new Set();
   const seenCharsetKeys = new Set();
   const seenTransferKeys = new Set();
@@ -160,7 +165,12 @@ export async function startMock({ secret, previousSecret, retiredSecret, tenantB
     });
   }
   const server = createServer(async (req, res) => {
-    const url = new URL(req.url, 'http://localhost');
+    let url;
+    try {
+      url = new URL(req.url, 'http://localhost');
+    } catch {
+      res.writeHead(400); res.end('invalid request target'); return;
+    }
     if (req.method === 'GET' && url.pathname === '/state') {
       res.writeHead(200, { 'content-type': 'application/json' });
       const resourceId = url.searchParams.get('resourceId');
@@ -240,7 +250,10 @@ export async function startMock({ secret, previousSecret, retiredSecret, tenantB
       }
     }
     const duplicateWireId = wireEventIds.length > 1 &&
-      wireEventIds[0].startsWith('wfl_dupheader_');
+      (wireEventIds[0].startsWith('wfl_dupheader_') ||
+        wireEventIds[0].startsWith('wfl_eqdupheader_'));
+    const identicalDuplicateWireId = duplicateWireId &&
+      wireEventIds.every((wireId) => wireId === wireEventIds[0]);
     // Explicitly use the first physical field for the broken first-wins fixture.
     const id = duplicateWireId ? wireEventIds[0] : req.headers['webhook-id'];
     const duplicateWireTimestamp = wireTimestamps.length > 1 &&
@@ -275,7 +288,16 @@ export async function startMock({ secret, previousSecret, retiredSecret, tenantB
       : duplicateWireTimestamp && unsafeAcceptLastDuplicateWireTimestamp
         ? wireTimestamps.at(-1) : req.headers['webhook-timestamp'];
     const ts = Number(timestampHeader);
-    const receiverNow = clock();
+    let receiverNow;
+    try {
+      receiverNow = clock();
+    } catch {
+      res.writeHead(401); res.end('invalid receiver clock'); return;
+    }
+    // An invalid clock must not evict a retained ID or permit processing.
+    if (!Number.isFinite(receiverNow)) {
+      res.writeHead(401); res.end('invalid receiver clock'); return;
+    }
     const effectiveRetention = unsafePrematureRetentionEviction
       ? Math.floor(dedupeRetentionSeconds / 2) : dedupeRetentionSeconds;
     if (effectiveRetention !== undefined && seenAt.has(id) &&
@@ -395,7 +417,8 @@ export async function startMock({ secret, previousSecret, retiredSecret, tenantB
           id.startsWith('wfl_missingts_') && timestampHeader === undefined) ||
         (unsafeAcceptInvalidMultiSignature && typeof id === 'string' &&
           id.startsWith('wfl_multisig_reject_'));
-    if (duplicateWireId && !unsafeAcceptDuplicateWireEventId) {
+    if (duplicateWireId && !unsafeAcceptDuplicateWireEventId &&
+        !(identicalDuplicateWireId && unsafeAcceptIdenticalDuplicateWireEventId)) {
       if (unsafeCacheDuplicateWireEventId) seen.add(id);
       if (unsafeCommitDuplicateWireEventIdBeforeReject) {
         processedCount += 1; seen.add(id);

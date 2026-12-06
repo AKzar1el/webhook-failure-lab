@@ -213,3 +213,57 @@ test('default JSON mode preserves the existing exit-2 error channel', async () =
     assert.match(output.stderr, /Unable to verify/);
   });
 });
+
+test('SARIF refuses empty or contradictory results instead of reporting completed verification', async () => {
+  const { toSarif } = await import('../src/sarif.mjs');
+  for (const result of [
+    { success: true, scenarios: [] },
+    { success: false, scenarios: [] },
+    { success: false, scenarios: [{ scenario: 'valid_delivery', passed: true }] },
+    { success: true, scenarios: [{ scenario: 'duplicate_delivery', passed: false }] },
+  ]) {
+    assert.throws(() => toSarif(result), {
+      name: 'TypeError',
+      message: 'SARIF export requires a completed webhook lab result',
+    });
+  }
+});
+
+test('SARIF rejects different scenario names that collide on a rule ID', async () => {
+  const { toSarif } = await import('../src/sarif.mjs');
+  assert.throws(() => toSarif({
+    success: true,
+    scenarios: [
+      { scenario: 'valid_delivery', passed: true },
+      { scenario: 'valid-delivery', passed: true },
+    ],
+  }), {
+    name: 'TypeError',
+    message: 'SARIF export requires unique scenario rule IDs',
+  });
+
+  const repeated = toSarif({
+    success: false,
+    scenarios: [
+      { scenario: 'valid_delivery', passed: false },
+      { scenario: 'valid_delivery', passed: false },
+    ],
+  });
+  assert.deepEqual(repeated.runs[0].tool.driver.rules.map((rule) => rule.id),
+    ['WFL_VALID_DELIVERY']);
+  assert.equal(repeated.runs[0].results.length, 2);
+});
+
+test('SARIF rejects sparse scenario arrays as incomplete results', async () => {
+  const { toSarif } = await import('../src/sarif.mjs');
+  for (const scenarios of [
+    Array(1),
+    [{ scenario: 'valid_delivery', passed: true }, ,
+      { scenario: 'duplicate_delivery', passed: true }],
+  ]) {
+    assert.throws(() => toSarif({ success: true, scenarios }), {
+      name: 'TypeError',
+      message: 'SARIF export requires a completed webhook lab result',
+    });
+  }
+});

@@ -43,10 +43,12 @@ function ruleId(scenario) {
 }
 
 export function toSarif(result) {
-  if (!result || !Array.isArray(result.scenarios) ||
+  if (!result || !Array.isArray(result.scenarios) || result.scenarios.length === 0 ||
       typeof result.success !== 'boolean' ||
-      result.scenarios.some((item) => typeof item?.scenario !== 'string' ||
-        typeof item.passed !== 'boolean')) {
+      // findIndex visits sparse holes; some skips them.
+      result.scenarios.findIndex((item) => typeof item?.scenario !== 'string' ||
+        typeof item.passed !== 'boolean') !== -1 ||
+      result.success !== result.scenarios.every((item) => item.passed)) {
     throw new TypeError('SARIF export requires a completed webhook lab result');
   }
 
@@ -55,6 +57,9 @@ export function toSarif(result) {
     id: ruleId(scenario),
     shortDescription: { text: `Webhook receiver contract: ${scenario}` },
   }));
+  if (new Set(rules.map((rule) => rule.id)).size !== rules.length) {
+    throw new TypeError('SARIF export requires unique scenario rule IDs');
+  }
   const results = result.scenarios.filter((report) => !report.passed).map((report) => ({
     ruleId: ruleId(safeScenario(report.scenario)),
     level: 'error',

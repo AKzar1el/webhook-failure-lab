@@ -14,6 +14,65 @@ npm run verify
 
 `npm run smoke` starts a throwaway localhost mock receiver on an OS-assigned port. It produces four individual scenario results and exits without contacting any remote service.
 
+### Try the actual CLI with a broken receiver
+
+From the repository root, run either command without installing dependencies
+or configuring a signing key:
+
+```sh
+node scripts/demo.mjs
+node scripts/demo.mjs --broken
+```
+
+The first starts a healthy synthetic localhost receiver and exits 0. The
+second deliberately disables deduplication; it exits 1 and emits a failed
+`duplicate_delivery` scenario with expected processed count 1 and observed
+count 2. Both commands invoke the real CLI using an automatically generated
+synthetic signing key and a temporary configuration, then stop the receiver.
+Exit 2 indicates an execution or usage error, not a receiver verdict.
+This demonstrates reported committed-effect checks without claiming external
+exactly-once processing. To test your own receiver, follow the integration
+steps below rather than deploying the demonstration mock.
+
+To preview the actual CI report formats before integrating your own receiver:
+
+```sh
+node scripts/demo.mjs --format junit
+node scripts/demo.mjs --broken --format sarif
+```
+
+The healthy JUnit report has four passing testcases. The broken SARIF report
+contains an error finding for `WFL_DUPLICATE_DELIVERY` and exits 1. Either
+format also supports the healthy and broken modes; `--format json` selects
+the default report. These are local synthetic reports, not CI uploads.
+
+To preview recovery from a lost acknowledgement after the receiver commits:
+
+```sh
+node scripts/demo.mjs --lost-ack
+node scripts/demo.mjs --lost-ack --broken --format junit
+```
+
+The healthy mode runs five passing checks. In broken mode the receiver
+commits the effect, drops the response and loses its deduplication record.
+The retry adds a second observed effect; only `lost_ack_after_commit` fails
+and the CLI exits 1. The original four baseline checks still pass. This is
+a synthetic local fault adapter, not evidence of durable crash recovery.
+
+To compare both sides of the commit boundary in one offline run:
+
+```sh
+node scripts/demo.mjs --timeouts
+```
+
+The six passing checks include the four baseline cases and two intentionally
+timed-out requests. After a post-commit timeout, the observed count is already
+2 and the retry must leave it unchanged. Before a pre-commit timeout, the count
+is still 2; the corrected retry increments it to 3 and an exact replay leaves
+it at 3. Inspect `firstAttemptOutcome`, `retryHttpStatus` and the observed and
+expected counts. This synthetic demo uses the actual CLI and no external
+services. `--timeouts` and `--lost-ack` are mutually exclusive modes.
+
 ## Integrate a local receiver
 
 1. Run the application under test **locally** with the Standard Webhooks `whsec_` test secret from `WFL_SECRET`. Use a random synthetic key distinct from production credentials.
@@ -1051,6 +1110,22 @@ rejecting. This is a declared strict-header policy for a local Standard
 Webhooks receiver, not a universal guarantee about provider HTTP stacks or
 proxy handling. No redirects or non-loopback destinations are contacted;
 the observer still cannot prove external exactly-once effects.
+
+### Opt-in identical duplicate wire event-ID rejection
+
+Set `"rejectIdenticalWireEventIdRetry": true` to reject two separate
+physical `webhook-id` HTTP fields even when their text values are **identical**.
+The direct Node HTTP client preserves both fields rather than collapsing them
+into one logical value. Under this declared strict single-field receiver policy,
+the signed duplicate-field request must return a configured 4xx before any
+effect or event-ID reservation. The same signed body, timestamp and HMAC then
+arrive under one physical ID field and must process once; replay must dedupe.
+
+A deliberately unsafe receiver that accepts equal duplicate fields, one that
+poisons the rejected ID's cache, and one that commits before rejecting are all
+detected by local negative fixtures. This is a **local adapter policy**, not a
+universal rule for webhook providers or intermediaries. Only receiver-reported
+counts are observed; no non-loopback endpoint is contacted.
 
 ### Opt-in duplicate wire timestamp rejection and retry
 

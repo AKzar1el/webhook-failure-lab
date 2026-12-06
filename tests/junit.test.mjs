@@ -83,6 +83,27 @@ test('JUnit excludes untrusted scenario names and report strings', async () => {
   assert.ok(!xml.includes('debug'));
 });
 
+test('JUnit rejects empty or contradictory results instead of reporting a green suite', async () => {
+  const { toJunit } = await import('../src/junit.mjs');
+  const incomplete = [
+    { success: true, scenarios: [] },
+    { success: false, scenarios: [] },
+    { success: false, scenarios: [{ scenario: 'valid_delivery', passed: true }] },
+    { success: true, scenarios: [{ scenario: 'duplicate_delivery', passed: false }] },
+    { success: true, scenarios: Array(1) },
+    { success: true, scenarios: [
+      { scenario: 'valid_delivery', passed: true }, ,
+      { scenario: 'duplicate_delivery', passed: true },
+    ] },
+  ];
+  for (const result of incomplete) {
+    assert.throws(() => toJunit(result), {
+      name: 'TypeError',
+      message: 'JUnit export requires a completed webhook lab result',
+    });
+  }
+});
+
 test('JUnit execution failure remains valid XML and does not assert a receiver failure', async () => {
   let observerRequests = 0;
   let webhookRequests = 0;
@@ -120,4 +141,21 @@ test('JUnit malformed config fails closed with an execution error and no deliver
     const state = await fetch(config.observer).then((response) => response.json());
     assert.equal(state.processedCount, 0);
   });
+});
+
+test('JUnit rejects duplicate testcase identities instead of exporting ambiguous results', async () => {
+  const { toJunit } = await import('../src/junit.mjs');
+  const conflicting = (scenarios) => ({ success: false, scenarios });
+  const report = (scenario, passed) => ({ scenario, passed,
+    observedProcessedCount: passed ? 1 : 2, expectedProcessedCount: 1 });
+
+  // Repeated valid identifiers can make a passing and failing case indistinguishable.
+  assert.throws(() => toJunit(conflicting([
+    report('duplicate_delivery', true), report('duplicate_delivery', false),
+  ])), /completed webhook lab result/);
+
+  // Different untrusted labels can also collide after safeScenario redaction.
+  assert.throws(() => toJunit(conflicting([
+    report('invalid<one>', true), report('invalid<two>', false),
+  ])), /completed webhook lab result/);
 });

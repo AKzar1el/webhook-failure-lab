@@ -205,6 +205,8 @@ test('rejects status misconfiguration', async () => {
   await withServer({}, async (config) => {
     await assert.rejects(() => runLab({ ...config, timeoutMs: 60000 }, { secret }));
     await assert.rejects(() => runLab({ ...config, rejectionStatuses: [] }, { secret }));
+    await assert.rejects(() => runLab({ ...config, rejectionStatuses: Array(1) }, { secret }),
+      /Invalid expected HTTP statuses/);
   });
 });
 test('detects receiver accepting stale signed timestamps', async () => {
@@ -902,6 +904,21 @@ test('opt-in retention check protects duplicates just before TTL and rejects sta
     assert.deepEqual(retention.observedCounts, [2, 2, 2]);
     assert.equal(retention.expectedProcessedCount, 2);
     assert.equal(retention.passed, true);
+  });
+});
+
+test('retention clock advance does not stale other opt-in signed delivery probes', async () => {
+  await withRetentionReceiver({}, async (config, callbacks) => {
+    const result = await runLab({
+      ...config, retentionWindowSeconds: 60, conflictingEventIdPayload: true,
+    }, { secret, ...callbacks });
+    const conflict = result.scenarios.find((item) =>
+      item.scenario === 'signed_event_id_payload_conflict');
+    assert.deepEqual(conflict.httpStatuses, [200, 200, 409]);
+    assert.equal(conflict.passed, true);
+    assert.equal(result.scenarios.at(-1).scenario, 'retention_boundary_stale_replay');
+    assert.equal(result.scenarios.at(-1).passed, true);
+    assert.equal(result.success, true);
   });
 });
 
