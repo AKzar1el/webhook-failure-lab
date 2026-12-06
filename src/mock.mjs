@@ -49,7 +49,8 @@ export async function startMock({ secret, previousSecret, retiredSecret, tenantB
   unsafeCommitMissingTimestampBeforeReject = false,
   unsafeAcceptMissingEventId = false, unsafeCacheMissingEventId = false,
   unsafeCommitMissingEventIdBeforeReject = false,
-  unsafeAcceptDuplicateWireEventId = false, unsafeCacheDuplicateWireEventId = false,
+  unsafeAcceptDuplicateWireEventId = false, unsafeAcceptIdenticalDuplicateWireEventId = false,
+  unsafeCacheDuplicateWireEventId = false,
   unsafeCommitDuplicateWireEventIdBeforeReject = false,
   unsafeAcceptDuplicateWireTimestamp = false, unsafeAcceptLastDuplicateWireTimestamp = false,
   unsafeCacheDuplicateWireTimestamp = false,
@@ -249,7 +250,10 @@ export async function startMock({ secret, previousSecret, retiredSecret, tenantB
       }
     }
     const duplicateWireId = wireEventIds.length > 1 &&
-      wireEventIds[0].startsWith('wfl_dupheader_');
+      (wireEventIds[0].startsWith('wfl_dupheader_') ||
+        wireEventIds[0].startsWith('wfl_eqdupheader_'));
+    const identicalDuplicateWireId = duplicateWireId &&
+      wireEventIds.every((wireId) => wireId === wireEventIds[0]);
     // Explicitly use the first physical field for the broken first-wins fixture.
     const id = duplicateWireId ? wireEventIds[0] : req.headers['webhook-id'];
     const duplicateWireTimestamp = wireTimestamps.length > 1 &&
@@ -413,7 +417,8 @@ export async function startMock({ secret, previousSecret, retiredSecret, tenantB
           id.startsWith('wfl_missingts_') && timestampHeader === undefined) ||
         (unsafeAcceptInvalidMultiSignature && typeof id === 'string' &&
           id.startsWith('wfl_multisig_reject_'));
-    if (duplicateWireId && !unsafeAcceptDuplicateWireEventId) {
+    if (duplicateWireId && !unsafeAcceptDuplicateWireEventId &&
+        !(identicalDuplicateWireId && unsafeAcceptIdenticalDuplicateWireEventId)) {
       if (unsafeCacheDuplicateWireEventId) seen.add(id);
       if (unsafeCommitDuplicateWireEventIdBeforeReject) {
         processedCount += 1; seen.add(id);

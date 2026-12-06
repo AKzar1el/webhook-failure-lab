@@ -132,3 +132,38 @@ test('lost-ack demo reports the isolated failure in JUnit and rejects duplicate 
     return true;
   });
 });
+
+test('timeout demo distinguishes pre-commit and post-commit deadlines through the actual CLI', async () => {
+  const { stdout, stderr } = await demo(['--timeouts']);
+  const report = JSON.parse(stdout);
+  assert.equal(report.success, true);
+  assert.equal(report.scenarios.length, 6);
+  assert.ok(report.scenarios.every(({ passed }) => passed));
+  const [after, before] = report.scenarios.slice(-2);
+  assert.equal(after.scenario, 'client_timeout_after_commit');
+  assert.equal(after.firstAttemptOutcome, 'client_timeout');
+  assert.equal(after.observedCountAfterTimeout, 2);
+  assert.equal(after.retryHttpStatus, 200);
+  assert.equal(after.observedProcessedCount, 2);
+  assert.equal(before.scenario, 'client_timeout_before_commit');
+  assert.equal(before.firstAttemptOutcome, 'client_timeout');
+  assert.equal(before.observedCountAfterTimeout, 2);
+  assert.equal(before.retryHttpStatus, 200);
+  assert.equal(before.observedCountAfterRetry, 3);
+  assert.equal(before.replayHttpStatus, 200);
+  assert.equal(before.observedProcessedCount, 3);
+  assert.match(report.caveat, /not independently proven/);
+  assert.doesNotMatch(stdout + stderr, /whsec_|webhook-signature|127\.0\.0\.1/);
+});
+
+test('demo rejects repeated or conflicting deadline modes', async () => {
+  for (const args of [['--timeouts', '--timeouts'], ['--timeouts', '--lost-ack'],
+    ['--lost-ack', '--timeouts']]) {
+    await assert.rejects(demo(args), (error) => {
+      assert.equal(error.code, 2);
+      assert.equal(error.stdout, '');
+      assert.match(error.stderr, /Usage:/);
+      return true;
+    });
+  }
+});

@@ -9,17 +9,20 @@ import { startMock } from '../src/mock.mjs';
 async function main(args) {
   let broken = false;
   let lostAck = false;
+  let timeouts = false;
   let format;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--broken' && !broken) {
       broken = true;
-    } else if (args[i] === '--lost-ack' && !lostAck) {
+    } else if (args[i] === '--lost-ack' && !lostAck && !timeouts) {
       lostAck = true;
+    } else if (args[i] === '--timeouts' && !timeouts && !lostAck) {
+      timeouts = true;
     } else if (args[i] === '--format' && format === undefined &&
         ['json', 'sarif', 'junit'].includes(args[i + 1])) {
       format = args[++i];
     } else {
-      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack] [--format json|sarif|junit]');
+      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack|--timeouts] [--format json|sarif|junit]');
       return 2;
     }
   }
@@ -32,7 +35,9 @@ async function main(args) {
   try {
     directory = await mkdtemp(join(tmpdir(), 'wfl-demo-'));
     const configPath = join(directory, 'lab.json');
-    const config = lostAck ? { ...receiver.config, lostAckAfterCommit: true } : receiver.config;
+    const config = lostAck ? { ...receiver.config, lostAckAfterCommit: true } :
+      timeouts ? { ...receiver.config, timeoutAfterCommit: true, timeoutBeforeCommit: true,
+        timeoutMs: 1500 } : receiver.config;
     await writeFile(configPath, JSON.stringify(config), { flag: 'wx' });
     configWritten = true;
     const cli = fileURLToPath(new URL('../bin/wfl.mjs', import.meta.url));

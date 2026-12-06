@@ -59,6 +59,20 @@ The retry adds a second observed effect; only `lost_ack_after_commit` fails
 and the CLI exits 1. The original four baseline checks still pass. This is
 a synthetic local fault adapter, not evidence of durable crash recovery.
 
+To compare both sides of the commit boundary in one offline run:
+
+```sh
+node scripts/demo.mjs --timeouts
+```
+
+The six passing checks include the four baseline cases and two intentionally
+timed-out requests. After a post-commit timeout, the observed count is already
+2 and the retry must leave it unchanged. Before a pre-commit timeout, the count
+is still 2; the corrected retry increments it to 3 and an exact replay leaves
+it at 3. Inspect `firstAttemptOutcome`, `retryHttpStatus` and the observed and
+expected counts. This synthetic demo uses the actual CLI and no external
+services. `--timeouts` and `--lost-ack` are mutually exclusive modes.
+
 ## Integrate a local receiver
 
 1. Run the application under test **locally** with the Standard Webhooks `whsec_` test secret from `WFL_SECRET`. Use a random synthetic key distinct from production credentials.
@@ -1096,6 +1110,22 @@ rejecting. This is a declared strict-header policy for a local Standard
 Webhooks receiver, not a universal guarantee about provider HTTP stacks or
 proxy handling. No redirects or non-loopback destinations are contacted;
 the observer still cannot prove external exactly-once effects.
+
+### Opt-in identical duplicate wire event-ID rejection
+
+Set `"rejectIdenticalWireEventIdRetry": true` to reject two separate
+physical `webhook-id` HTTP fields even when their text values are **identical**.
+The direct Node HTTP client preserves both fields rather than collapsing them
+into one logical value. Under this declared strict single-field receiver policy,
+the signed duplicate-field request must return a configured 4xx before any
+effect or event-ID reservation. The same signed body, timestamp and HMAC then
+arrive under one physical ID field and must process once; replay must dedupe.
+
+A deliberately unsafe receiver that accepts equal duplicate fields, one that
+poisons the rejected ID's cache, and one that commits before rejecting are all
+detected by local negative fixtures. This is a **local adapter policy**, not a
+universal rule for webhook providers or intermediaries. Only receiver-reported
+counts are observed; no non-loopback endpoint is contacted.
 
 ### Opt-in duplicate wire timestamp rejection and retry
 
