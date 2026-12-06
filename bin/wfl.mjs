@@ -16,7 +16,14 @@ async function main() {
     // Reject invalid bytes rather than silently changing configured URL paths or queries.
     // TextDecoder strips a leading UTF-8 BOM by default.
     const configText = new TextDecoder('utf-8', { fatal: true }).decode(await readFile(args[1]));
-    const config = JSON.parse(configText);
+    let config;
+    try {
+      config = JSON.parse(configText);
+    } catch (error) {
+      // V8 syntax errors can include raw configuration text in CLI logs.
+      if (!(error instanceof SyntaxError)) throw error;
+      throw new SyntaxError('Configuration is not valid JSON');
+    }
     const result = await runLab(config, { secret: process.env.WFL_SECRET,
       previousSecret: process.env.WFL_PREVIOUS_SECRET, retiredSecret: process.env.WFL_RETIRED_SECRET,
       tenantBSecret: process.env.WFL_TENANT_B_SECRET });

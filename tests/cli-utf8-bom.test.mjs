@@ -52,3 +52,28 @@ test('CLI rejects malformed UTF-8 configuration before sending webhooks', async 
     await rm(directory, { recursive: true });
   }
 });
+
+test('CLI reports malformed JSON without echoing raw configuration fragments', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'wfl-invalid-json-'));
+  try {
+    const configPath = join(directory, 'config.json');
+    const marker = 'PRIVATE_42';
+    await writeFile(configPath, marker, 'utf8');
+    for (const format of ['json', 'junit', 'sarif']) {
+      await assert.rejects(execFileAsync(process.execPath,
+        ['bin/wfl.mjs', 'run', configPath, '--format', format]), (error) => {
+        assert.equal(error.code, 2);
+        assert.ok(!error.stdout.includes(marker), format);
+        assert.ok(!error.stderr.includes(marker), format);
+        assert.match(error.stderr, /Unable to verify/);
+        if (format === 'json') {
+          assert.equal(error.stdout, '');
+          assert.match(error.stderr, /Configuration is not valid JSON/);
+        }
+        return true;
+      });
+    }
+  } finally {
+    await rm(directory, { recursive: true });
+  }
+});
