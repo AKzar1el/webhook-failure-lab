@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { evidenceFor } from '../src/report-evidence.mjs';
+import { toJunit } from '../src/junit.mjs';
+import { toSarif } from '../src/sarif.mjs';
 
 test('sparse observation arrays are not exported as null-valued evidence', () => {
   const report = { httpStatuses: [200, , 503], observedCounts: [1, 2] };
@@ -70,4 +72,26 @@ test('CI evidence omits negative counts and resource versions without hiding val
     expectedResourceVersions: [0],
   };
   assert.deepEqual(evidenceFor(zeros), zeros);
+});
+
+test('CI evidence snapshots validated values rather than exporting caller-controlled arrays', () => {
+  const marker = 'PRIVATE_42';
+  const httpStatuses = [200, 503];
+  httpStatuses.toJSON = () => marker;
+  const observedCounts = [marker];
+  observedCounts.findIndex = () => -1;
+  let reads = 0;
+  const report = {
+    scenario: 'valid_delivery', passed: false, httpStatuses, observedCounts,
+    get observedProcessedCount() { return reads++ === 0 ? 2 : marker; },
+  };
+  const evidence = evidenceFor(report);
+  assert.deepEqual(evidence, { httpStatuses: [200, 503], observedProcessedCount: 2 });
+  assert.notEqual(evidence.httpStatuses, httpStatuses);
+  assert.equal(reads, 1);
+  for (const exportReport of [toJunit, toSarif]) {
+    reads = 0;
+    const output = JSON.stringify(exportReport({ success: false, scenarios: [report] }));
+    assert.ok(!output.includes(marker));
+  }
 });
