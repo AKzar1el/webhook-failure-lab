@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
+import { request } from 'node:http';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { runLab } from '../src/run.mjs';
 import { startMock } from '../src/mock.mjs';
+import { sign } from '../src/standard.mjs';
 
 const execFileAsync = promisify(execFile);
 const secret = `whsec_${randomBytes(32).toString('base64')}`;
@@ -26,6 +28,44 @@ test('two physical webhook-signature fields in either order reject before dedupe
     assert.equal(report.scenario, 'duplicate_wire_signature_retry');
     assert.deepEqual(report.httpStatuses, [400, 400, 200, 200]);
     assert.deepEqual(report.observedCounts, [1, 1, 2, 2]);
+  });
+});
+
+test('ordinary event IDs reject physical duplicate signatures before any side effect', async () => {
+  await withReceiver({}, async ({ endpoint, observer }) => {
+    const id = 'evt_ordinary_duplicate_signature';
+    const timestamp = Math.floor(Date.now() / 1000);
+    const body = '{"data":{"id":"resource"}}';
+    const valid = sign({ secret, id, timestamp, body });
+    const invalid = 'v1,' + Buffer.alloc(32).toString('base64');
+    const send = (signatures) => new Promise((resolve, reject) => {
+      const req = request(endpoint, { method: 'POST', headers: [
+        'Host', new URL(endpoint).host,
+        'Content-Type', 'application/json', 'Content-Length', String(Buffer.byteLength(body)),
+        'Connection', 'close', 'Webhook-Id', id, 'Webhook-Timestamp', String(timestamp),
+        ...signatures.flatMap((signature) => ['Webhook-Signature', signature]),
+      ] }, (res) => {
+        res.resume();
+        res.once('end', () => resolve(res.statusCode));
+        res.once('error', reject);
+      });
+      req.once('error', reject);
+      req.setTimeout(2000, () => req.destroy(new Error('request timeout')));
+      req.end(body);
+    });
+    const count = async () => (await fetch(observer, { signal: AbortSignal.timeout(2000) })
+      .then((response) => response.json())).processedCount;
+    for (const signatures of [[invalid, valid], [valid, invalid], [valid, valid]]) {
+      assert.equal(await send(signatures), 400);
+      assert.equal(await count(), 0);
+    }
+    // Rotation tokens in one physical field remain legal.
+    assert.equal(await send([`${invalid} ${valid}`]), 200);
+    assert.equal(await count(), 1);
+    assert.equal(await send([valid, valid]), 400);
+    assert.equal(await count(), 1);
+    assert.equal(await send([valid]), 200);
+    assert.equal(await count(), 1);
   });
 });
 

@@ -260,6 +260,12 @@ export async function startMock({ secret, previousSecret, retiredSecret, tenantB
       typeof id === 'string' && id.startsWith('wfl_dupts_');
     const duplicateWireSignature = wireSignatures.length > 1 &&
       typeof id === 'string' && id.startsWith('wfl_dupsig_');
+    // Node joins repeated signature fields with commas, which can leave the
+    // last valid signature token intact. Reject ordinary ambiguous envelopes;
+    // only the explicit duplicate-signature probe may exercise fault modes.
+    if (wireSignatures.length > 1 && !duplicateWireSignature) {
+      res.writeHead(400); res.end('duplicate wire signature'); return;
+    }
     const duplicateWireContentType = wireContentTypes.length > 1 &&
       typeof id === 'string' && id.startsWith('wfl_dupctype_');
     const duplicateWireContentEncoding = wireContentEncodings.length > 1 &&
