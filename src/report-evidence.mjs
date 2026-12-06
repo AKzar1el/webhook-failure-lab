@@ -63,12 +63,26 @@ export function evidenceFor(report) {
       : httpStatusFields.has(field)
         ? Number.isInteger(value) && value >= 100 && value <= 599
         : Number.isSafeInteger(value) && value >= 0;
-  // findIndex visits missing array entries; every would allow null holes in exported JSON.
-  const safeValue = (field, value) => listFields.has(field)
-    ? Array.isArray(value) && value.length <= 16 &&
-      value.findIndex((item) => !safeScalar(field, item)) === -1
-    : safeScalar(field, value);
-  return Object.fromEntries(evidenceFields
-    .filter((field) => Object.hasOwn(report, field) && safeValue(field, report[field]))
-    .map((field) => [field, report[field]]));
+  const evidence = {};
+  for (const field of evidenceFields) {
+    if (!Object.hasOwn(report, field)) continue;
+    const value = report[field];
+    if (!listFields.has(field)) {
+      if (safeScalar(field, value)) evidence[field] = value;
+      continue;
+    }
+    if (!Array.isArray(value)) continue;
+    const length = value.length;
+    if (!Number.isInteger(length) || length < 0 || length > 16) continue;
+    // Export only the values we checked, not caller-owned arrays or their serialization hooks.
+    const snapshot = [];
+    for (let index = 0; index < length; index++) {
+      if (!Object.hasOwn(value, index)) break;
+      const item = value[index];
+      if (!safeScalar(field, item)) break;
+      snapshot.push(item);
+    }
+    if (snapshot.length === length) evidence[field] = snapshot;
+  }
+  return evidence;
 }
