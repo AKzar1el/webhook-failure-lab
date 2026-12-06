@@ -1,4 +1,4 @@
-import { evidenceFor } from './report-evidence.mjs';
+import { evidenceFor, safeScenario } from './report-evidence.mjs';
 
 // JUnit XML intentionally exports only synthetic scenario IDs and allowlisted observations.
 const declaration = '<?xml version="1.0" encoding="UTF-8"?>';
@@ -8,10 +8,6 @@ function escapeXml(value) {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;')
     .replace(/>/g, '&gt;').replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
-}
-
-function safeScenario(value) {
-  return /^[a-z][a-z0-9_]{0,95}$/.test(value) ? value : 'redacted_invalid_scenario';
 }
 
 function wrapSuite(tests, failures, errors, testCases) {
