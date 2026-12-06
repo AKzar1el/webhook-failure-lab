@@ -7,6 +7,10 @@ export function requireLoopbackUrl(raw, label = 'endpoint') {
   const match = /^[a-z][a-z0-9+.-]*:\/\/([^/?#\\\s]+)(?=[/?#]|$)(\/[^?#]*)?/i.exec(raw);
   const authority = match?.[1];
   if (!authority) throw new TypeError(`${label} must be an absolute URL`);
+  // Check the literal host before URL parsing can turn aliases into approved hosts.
+  if (!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?$/i.test(authority)) {
+    throw new TypeError(`${label} must be a plain-HTTP loopback URL with a literal approved host and optional numeric port`);
+  }
   // WHATWG URLs collapse literal and percent-encoded dot segments before sending.
   if (/(?:^|\/)(?:\.|%2e){1,2}(?=\/|$)/i.test(match[2] ?? '')) {
     throw new TypeError(`${label} must not contain URL path dot segments`);

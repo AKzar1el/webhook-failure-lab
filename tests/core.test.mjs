@@ -71,6 +71,23 @@ test('loopback URL validation never coerces caller-supplied objects', () => {
   assert.equal(coerced, false);
 });
 
+test('loopback URL validation requires a literal approved host and explicit port syntax', () => {
+  for (const authority of [
+    '127.1:3123', '2130706433:3123', '0x7f000001:3123', '0177.0.0.1:3123',
+    '%6cocalhost:3123', '127%2e0%2e0%2e1:3123',
+    '[0:0:0:0:0:0:0:1]:3123', 'localhost:',
+  ]) {
+    assert.throws(() => requireLoopbackUrl(`http://${authority}/webhook`), TypeError, authority);
+  }
+  for (const [raw, expected] of [
+    ['http://LOCALHOST:3123/webhook', 'http://localhost:3123/webhook'],
+    ['http://127.0.0.1/webhook', 'http://127.0.0.1/webhook'],
+    ['http://[::1]:3123/webhook', 'http://[::1]:3123/webhook'],
+  ]) {
+    assert.equal(requireLoopbackUrl(raw), expected);
+  }
+});
+
 test('loopback URL validation rejects ambiguous literal path and query characters', () => {
   for (const url of [
     'http://localhost:3123/web\nhook',
