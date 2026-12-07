@@ -13,6 +13,31 @@ import { startMock } from '../src/mock.mjs';
 
 const execFileAsync = promisify(execFile);
 
+test('invalid resource-state evidence stops ordering checks without exposing its contents', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  const marker = 'PRIVATE_RESOURCE_STATE';
+  for (const option of ['outOfOrderStateTransitions', 'delayedCreationReplayAfterActivation']) {
+    for (const resourceState of [marker, { detail: marker }, [marker], 1, false]) {
+      const receiver = await startMock({ secret });
+      let resourceObservations = 0;
+      try {
+        await assert.rejects(runLab({ ...receiver.config, [option]: true }, {
+          secret, request: async (url, init) => {
+            const response = await fetch(url, init);
+            if (init.method !== 'GET' || !new URL(url).searchParams.has('resourceId')) return response;
+            resourceObservations++;
+            const state = await response.json();
+            return new Response(JSON.stringify({ ...state, resourceState }), { status: 200 });
+          },
+        }), { message: 'Observer must return missing, created or activated resourceState' });
+        assert.equal(resourceObservations, 1);
+      } finally {
+        await receiver.stop();
+      }
+    }
+  }
+});
+
 test('observer counts that round to integers abort before delivery', async () => {
   const secret = 'whsec_' + randomBytes(32).toString('base64');
   const config = { endpoint: 'http://127.0.0.1:3000/webhook', observer: 'http://127.0.0.1:3000/state' };
