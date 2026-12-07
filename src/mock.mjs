@@ -167,7 +167,15 @@ export async function startMock({ secret, previousSecret, retiredSecret, tenantB
   const server = createServer(async (req, res) => {
     let url;
     try {
+      // Route only literal origin-form paths, not aliases repaired by URL parsing.
+      if (!req.url.startsWith('/') || req.url.startsWith('//') || req.url.includes('#') ||
+          req.url.includes('\\')) {
+        res.writeHead(400); res.end('invalid request target'); return;
+      }
       url = new URL(req.url, 'http://localhost');
+      if (url.pathname !== req.url.split('?', 1)[0]) {
+        res.writeHead(400); res.end('invalid request target'); return;
+      }
     } catch {
       res.writeHead(400); res.end('invalid request target'); return;
     }
