@@ -7,6 +7,24 @@ import { keyFromSecret, sign } from './standard.mjs';
 const DEFAULT_TIMEOUT_MS = 3000;
 const MAX_OBSERVER_RESPONSE_BYTES = 64 * 1024;
 
+function requireUniqueObserverFields(text) {
+  // JSON.parse has already validated syntax; scan complete string tokens so escaped
+  // names compare by their decoded value and nested metadata cannot collide.
+  const keys = new Set();
+  let depth = 0;
+  let previous;
+  for (const [token] of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}\[\]:]/g)) {
+    if (token === '{' || token === '[') depth++;
+    else if (token === '}' || token === ']') depth--;
+    else if (token === ':' && depth === 1) {
+      const key = JSON.parse(previous);
+      if (keys.has(key)) throw new SyntaxError('Observer JSON must have unique top-level fields');
+      keys.add(key);
+    }
+    previous = token;
+  }
+}
+
 function postOnKeepAliveAgent(endpoint, { id, timestamp, signature, body, signal }, agent) {
   // A dedicated Node agent allows us to prove actual socket reuse, unlike fetch pooling.
   return new Promise((resolve, reject) => {
@@ -679,6 +697,7 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
       if (!(error instanceof SyntaxError)) throw error;
       throw new SyntaxError('Observer must return valid JSON');
     }
+    requireUniqueObserverFields(text);
     if (!Number.isSafeInteger(result?.processedCount) || result.processedCount < 0) {
       throw new Error('Observer must return non-negative integer processedCount');
     }
