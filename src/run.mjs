@@ -653,19 +653,27 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     if (resourceId !== undefined) target.searchParams.set('resourceId', resourceId);
     const response = await request(target, { method: 'GET', redirect: 'manual', signal: timeout() });
     if (response.status !== 200) throw new Error(`Observer returned HTTP ${response.status}`);
+    // Fetch exposes decoded bytes, so this also bounds compressed responses.
+    const chunks = [];
+    let bytes = 0;
+    for await (const chunk of response.body ?? []) {
+      bytes += chunk.byteLength;
+      if (bytes > MAX_OBSERVER_RESPONSE_BYTES) {
+        throw new RangeError(`Observer response exceeds ${MAX_OBSERVER_RESPONSE_BYTES} bytes`);
+      }
+      chunks.push(chunk);
+    }
+    const body = Buffer.concat(chunks, bytes);
+    let text;
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(body);
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      throw new SyntaxError('Observer must return valid UTF-8 JSON');
+    }
     let result;
     try {
-      // Fetch exposes decoded bytes, so this also bounds compressed responses.
-      const chunks = [];
-      let bytes = 0;
-      for await (const chunk of response.body ?? []) {
-        bytes += chunk.byteLength;
-        if (bytes > MAX_OBSERVER_RESPONSE_BYTES) {
-          throw new RangeError(`Observer response exceeds ${MAX_OBSERVER_RESPONSE_BYTES} bytes`);
-        }
-        chunks.push(chunk);
-      }
-      result = JSON.parse(new TextDecoder().decode(Buffer.concat(chunks, bytes)));
+      result = JSON.parse(text);
     } catch (error) {
       // JSON parser diagnostics may expose observer response contents.
       if (!(error instanceof SyntaxError)) throw error;
