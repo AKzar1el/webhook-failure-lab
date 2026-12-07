@@ -13,7 +13,7 @@ function inspectObserverFields(text) {
   const keys = new Set();
   let depth = 0;
   let previous;
-  let countLiteral;
+  const integerLiterals = new Map();
   for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}\[\]:]/g)) {
     const [token] = match;
     if (token === '{' || token === '[') depth++;
@@ -22,16 +22,16 @@ function inspectObserverFields(text) {
       const key = JSON.parse(previous);
       if (keys.has(key)) throw new SyntaxError('Observer JSON must have unique top-level fields');
       keys.add(key);
-      if (key === 'processedCount') {
-        countLiteral = /^\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(text.slice(match.index + 1))?.[1];
+      if (key === 'processedCount' || key === 'resourceVersion') {
+        integerLiterals.set(key, /^\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(text.slice(match.index + 1))?.[1]);
       }
     }
     previous = token;
   }
-  return countLiteral;
+  return integerLiterals;
 }
 
-function isExactObserverCount(count, literal) {
+function isExactObserverInteger(count, literal) {
   if (!Number.isSafeInteger(count) || count < 0 || literal === undefined) return false;
   const [, whole, fraction = '', exponent = '0'] = /^(-?\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(literal);
   const digits = (whole.replace(/^-/, '') + fraction).replace(/^0+/, '');
@@ -718,9 +718,13 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
       if (!(error instanceof SyntaxError)) throw error;
       throw new SyntaxError('Observer must return valid JSON');
     }
-    const countLiteral = inspectObserverFields(text);
-    if (!isExactObserverCount(result?.processedCount, countLiteral)) {
+    const integerLiterals = inspectObserverFields(text);
+    if (!isExactObserverInteger(result?.processedCount, integerLiterals.get('processedCount'))) {
       throw new Error('Observer must return non-negative integer processedCount');
+    }
+    if (resourceId !== undefined && result.resourceVersion != null &&
+        !isExactObserverInteger(result.resourceVersion, integerLiterals.get('resourceVersion'))) {
+      throw new Error('Observer must return non-negative integer resourceVersion');
     }
     return result;
   };
