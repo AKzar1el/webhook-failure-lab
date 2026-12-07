@@ -293,11 +293,21 @@ function checkOptions(config, secret, previousSecret, retiredSecret, tenantBSecr
   const observer = requireLoopbackUrl(config.observer, 'observer');
   keyFromSecret(secret);
   const successStatus = config.successStatus ?? 200;
-  const rejectionStatuses = config.rejectionStatuses ?? [400, 401, 403];
+  const configuredRejections = config.rejectionStatuses ?? [400, 401, 403];
+  const rejectionCount = Array.isArray(configuredRejections) ? configuredRejections.length : 0;
   if (!Number.isInteger(successStatus) || successStatus < 200 || successStatus > 299 ||
-      !Array.isArray(rejectionStatuses) || rejectionStatuses.length === 0 ||
-      rejectionStatuses.findIndex((x) => !Number.isInteger(x) || x < 400 || x > 499) !== -1) {
+      !Number.isInteger(rejectionCount) || rejectionCount < 1 || rejectionCount > 0xffffffff) {
     throw new TypeError('Invalid expected HTTP statuses');
+  }
+  // Validate the same values the run will use, without invoking caller-owned array methods.
+  const rejectionStatuses = [];
+  for (let index = 0; index < rejectionCount; index++) {
+    if (!Object.hasOwn(configuredRejections, index)) throw new TypeError('Invalid expected HTTP statuses');
+    const status = configuredRejections[index];
+    if (!Number.isInteger(status) || status < 400 || status > 499) {
+      throw new TypeError('Invalid expected HTTP statuses');
+    }
+    rejectionStatuses.push(status);
   }
   const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 10000) {
@@ -635,7 +645,7 @@ function checkOptions(config, secret, previousSecret, retiredSecret, tenantBSecr
     }
   }
   // Keep the validated rejection policy independent of caller mutations during awaits.
-  return { endpoint, observer, successStatus, rejectionStatuses: [...rejectionStatuses], timeoutMs,
+  return { endpoint, observer, successStatus, rejectionStatuses, timeoutMs,
     asyncAckDelivery, asyncAckWaitMs,
     rejectMalformedSignedPayload, rejectWrongContentTypeRetry, rejectWrongHttpMethodRetry,
     rejectUnsupportedContentEncodingRetry,
