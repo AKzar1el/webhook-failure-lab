@@ -102,3 +102,33 @@ test('rejection status validation does not trust caller-controlled array methods
     assert.equal(requests, 0);
   }
 });
+
+test('async acknowledgement wait validation reads the configured value once', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  const receiver = await startMock({ secret });
+  try {
+    let reads = 0;
+    const config = { ...receiver.config, asyncAckDelivery: true,
+      get asyncAckWaitMs() { return reads++ === 0 ? 250 : 99; } };
+    const result = await runLab(config, { secret });
+    assert.equal(result.success, true);
+    assert.equal(result.scenarios.at(-1).scenario, 'async_ack_dedupe');
+    assert.equal(reads, 1);
+  } finally {
+    await receiver.stop();
+  }
+});
+
+test('async acknowledgement wait cannot disappear during dependency validation', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  let reads = 0;
+  let requests = 0;
+  const config = { endpoint: 'http://127.0.0.1:3000/webhook',
+    observer: 'http://127.0.0.1:3000/state', asyncAckDelivery: false,
+    get asyncAckWaitMs() { return reads++ < 2 ? 250 : undefined; } };
+  await assert.rejects(runLab(config, { secret,
+    request: async () => { requests++; throw new Error('unexpected request'); },
+  }), /asyncAckWaitMs requires asyncAckDelivery/);
+  assert.equal(requests, 0);
+  assert.equal(reads, 1);
+});
