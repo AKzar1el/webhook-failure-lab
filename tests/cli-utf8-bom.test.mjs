@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
+import { createServer } from 'node:http';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -74,6 +75,67 @@ test('CLI reports malformed JSON without echoing raw configuration fragments', a
       });
     }
   } finally {
+    await rm(directory, { recursive: true });
+  }
+});
+
+test('CLI rejects duplicate decoded configuration keys before any loopback traffic', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  let requests = 0;
+  const server = createServer((_request, response) => {
+    requests++;
+    response.writeHead(503).end();
+  });
+  const directory = await mkdtemp(join(tmpdir(), 'wfl-duplicate-config-'));
+  try {
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const marker = 'PRIVATE_CONFIG_VALUE';
+    const configPath = join(directory, 'config.json');
+    const config = JSON.stringify({ endpoint: `${base}/webhook`, observer: `${base}/state`,
+      rejectWrongHttpMethodRetry: false });
+    for (const duplicate of [`"endpoint":"${marker}"`, `"endp\\u006fint":"${marker}"`,
+      '"rejectWrongHttpMethodRetry":true']) {
+      await writeFile(configPath, `{${duplicate},${config.slice(1)}`, 'utf8');
+      for (const format of ['json', 'junit', 'sarif']) {
+        await assert.rejects(execFileAsync(process.execPath,
+          ['bin/wfl.mjs', 'run', configPath, '--format', format],
+          { env: { ...process.env, WFL_SECRET: secret } }), (error) => {
+          assert.equal(error.code, 2);
+          assert.ok(!error.stdout.includes(marker));
+          assert.ok(!error.stderr.includes(marker));
+          if (format === 'json') {
+            assert.match(error.stderr, /Configuration must have unique top-level fields/);
+          } else if (format === 'junit') {
+            assert.match(error.stdout, /errors="1"/);
+          } else {
+            assert.equal(JSON.parse(error.stdout).runs[0].invocations[0].executionSuccessful, false);
+          }
+          return true;
+        });
+        assert.equal(requests, 0, `${duplicate}: ${format}`);
+      }
+    }
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(directory, { recursive: true });
+  }
+});
+
+test('CLI does not mistake nested metadata or quoted strings for top-level configuration keys', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  const receiver = await startMock({ secret });
+  const directory = await mkdtemp(join(tmpdir(), 'wfl-nested-config-'));
+  try {
+    const configPath = join(directory, 'config.json');
+    const config = { ...receiver.config, metadata: { endpoint: 'metadata only',
+      nested: [{ observer: 'metadata only' }], note: '"endpoint": { [ ] }' } };
+    await writeFile(configPath, JSON.stringify(config), 'utf8');
+    const { stdout } = await execFileAsync(process.execPath,
+      ['bin/wfl.mjs', 'run', configPath], { env: { ...process.env, WFL_SECRET: secret } });
+    assert.equal(JSON.parse(stdout).success, true);
+  } finally {
+    await receiver.stop();
     await rm(directory, { recursive: true });
   }
 });
