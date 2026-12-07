@@ -13,6 +13,39 @@ import { startMock } from '../src/mock.mjs';
 
 const execFileAsync = promisify(execFile);
 
+test('observer counts that round to integers abort before delivery', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  const config = { endpoint: 'http://127.0.0.1:3000/webhook', observer: 'http://127.0.0.1:3000/state' };
+  for (const literal of ['1.00000000000000001', '0.99999999999999999', '1e-9999', '-1e-9999']) {
+    let deliveries = 0;
+    await assert.rejects(runLab(config, { secret, request: async (_url, init) => {
+      if (init.method === 'POST') {
+        deliveries++;
+        return new Response(null, { status: 200 });
+      }
+      return new Response(`{"processedCount":${literal}}`, { status: 200 });
+    } }), /Observer must return non-negative integer processedCount/, literal);
+    assert.equal(deliveries, 0, literal);
+  }
+});
+
+test('exact integer observer counts may use decimal or exponent notation', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  const receiver = await startMock({ secret });
+  try {
+    const result = await runLab(receiver.config, { secret, request: async (url, init) => {
+      const response = await fetch(url, init);
+      if (init.method !== 'GET') return response;
+      const { processedCount } = await response.json();
+      const literal = processedCount === 0 ? '0.000e-9999' : `${processedCount}00e-2`;
+      return new Response(`{"processed\\u0043ount":${literal}}`, { status: 200 });
+    } });
+    assert.equal(result.success, true);
+  } finally {
+    await receiver.stop();
+  }
+});
+
 test('ambiguous top-level observer JSON fields abort before delivery', async () => {
   const secret = 'whsec_' + randomBytes(32).toString('base64');
   const config = { endpoint: 'http://127.0.0.1:3000/webhook', observer: 'http://127.0.0.1:3000/state' };

@@ -7,22 +7,43 @@ import { keyFromSecret, sign } from './standard.mjs';
 const DEFAULT_TIMEOUT_MS = 3000;
 const MAX_OBSERVER_RESPONSE_BYTES = 64 * 1024;
 
-function requireUniqueObserverFields(text) {
+function inspectObserverFields(text) {
   // JSON.parse has already validated syntax; scan complete string tokens so escaped
   // names compare by their decoded value and nested metadata cannot collide.
   const keys = new Set();
   let depth = 0;
   let previous;
-  for (const [token] of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}\[\]:]/g)) {
+  let countLiteral;
+  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}\[\]:]/g)) {
+    const [token] = match;
     if (token === '{' || token === '[') depth++;
     else if (token === '}' || token === ']') depth--;
     else if (token === ':' && depth === 1) {
       const key = JSON.parse(previous);
       if (keys.has(key)) throw new SyntaxError('Observer JSON must have unique top-level fields');
       keys.add(key);
+      if (key === 'processedCount') {
+        countLiteral = /^\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(text.slice(match.index + 1))?.[1];
+      }
     }
     previous = token;
   }
+  return countLiteral;
+}
+
+function isExactObserverCount(count, literal) {
+  if (!Number.isSafeInteger(count) || count < 0 || literal === undefined) return false;
+  const [, whole, fraction = '', exponent = '0'] = /^(-?\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(literal);
+  const digits = (whole.replace(/^-/, '') + fraction).replace(/^0+/, '');
+  if (!digits) return count === 0;
+  if (whole.startsWith('-') || count === 0) return false;
+  // Compare exact decimal digits, not rounded floating-point values; bound expansion
+  // by the already validated safe integer's length, even for enormous exponents.
+  const scale = Number(exponent) - fraction.length;
+  const expected = String(count);
+  if (!Number.isSafeInteger(scale)) return false;
+  if (scale >= 0) return scale <= expected.length && digits + '0'.repeat(scale) === expected;
+  return -scale < digits.length && digits.slice(0, scale) === expected && /^0+$/.test(digits.slice(scale));
 }
 
 function postOnKeepAliveAgent(endpoint, { id, timestamp, signature, body, signal }, agent) {
@@ -697,8 +718,8 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
       if (!(error instanceof SyntaxError)) throw error;
       throw new SyntaxError('Observer must return valid JSON');
     }
-    requireUniqueObserverFields(text);
-    if (!Number.isSafeInteger(result?.processedCount) || result.processedCount < 0) {
+    const countLiteral = inspectObserverFields(text);
+    if (!isExactObserverCount(result?.processedCount, countLiteral)) {
       throw new Error('Observer must return non-negative integer processedCount');
     }
     return result;
