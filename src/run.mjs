@@ -672,7 +672,7 @@ function checkOptions(config, secret, previousSecret, retiredSecret, tenantBSecr
 }
 
 export async function runLab(config, { secret, previousSecret, retiredSecret, tenantBSecret,
-  restartReceiver, recoverReceiver, advanceReceiverTime, request = fetch,
+  restartReceiver, recoverReceiver, advanceReceiverTime, request: transport = fetch,
   clock = () => Math.floor(Date.now() / 1000) } = {}) {
   const options = checkOptions(config, secret, previousSecret, retiredSecret, tenantBSecret);
   if (options.restartAfterCommit && typeof restartReceiver !== 'function') {
@@ -687,6 +687,13 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
   }
   const reports = [];
   const timeout = () => AbortSignal.timeout(options.timeoutMs);
+  const request = async (target, init) => {
+    const response = await transport(target, init);
+    // Delivery verdicts use status and headers, never the response body. Release
+    // it without waiting for a slow stream or masking the actual HTTP evidence.
+    if (init.method !== 'GET') void response.body?.cancel().catch(() => {});
+    return response;
+  };
   const observeState = async (resourceId, observerUrl = options.observer) => {
     const target = new URL(observerUrl);
     if (resourceId !== undefined) target.searchParams.set('resourceId', resourceId);
