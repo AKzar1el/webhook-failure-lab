@@ -2,11 +2,42 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sign, verify } from '../src/standard.mjs';
 import { startMock } from '../src/mock.mjs';
+import { runLab } from '../src/run.mjs';
 
 const secret = `whsec_${Buffer.alloc(32, 7).toString('base64')}`;
 const timestamp = 1700000000;
 const sample = { secret, id: 'evt_clock', timestamp, body: '{"x":1}' };
 const signature = sign(sample);
+
+test('invalid lab clocks reject before any webhook delivery', async () => {
+  const config = { endpoint: 'http://127.0.0.1:3000/webhook',
+    observer: 'http://127.0.0.1:3000/state' };
+  for (const now of [0, 3599, 3600.5, NaN, Infinity, '1700000000', 8640000000001]) {
+    let deliveries = 0;
+    await assert.rejects(runLab(config, { secret, clock: () => now,
+      request: async (_url, init) => {
+        if (init.method === 'POST') {
+          deliveries++;
+          return new Response(null, { status: 200 });
+        }
+        return new Response('{"processedCount":0}');
+      },
+    }), /Lab clock must return integer Unix seconds/, String(now));
+    assert.equal(deliveries, 0, String(now));
+  }
+});
+
+test('lab clock at the earliest valid stale-probe boundary succeeds', async () => {
+  const now = 3600;
+  const receiver = await startMock({ secret, clock: () => now });
+  try {
+    const result = await runLab(receiver.config, { secret, clock: () => now });
+    assert.equal(result.success, true);
+    assert.equal(result.scenarios.at(-1).scenario, 'stale_timestamp');
+  } finally {
+    await receiver.stop();
+  }
+});
 
 test('invalid clock values fail closed without coercion', () => {
   for (const now of [NaN, Infinity, -Infinity, null, '1700000000', {}, Symbol('clock')]) {
