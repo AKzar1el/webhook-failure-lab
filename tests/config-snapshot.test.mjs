@@ -63,3 +63,42 @@ test('rejection status policy cannot be widened after validation', async () => {
     await receiver.stop();
   }
 });
+
+test('rejection status snapshots ignore custom iteration and read each entry only once', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  const receiver = await startMock({ secret, unsafeAcknowledgeTamperedDuplicate: true });
+  try {
+    const customIterator = [400, 401, 403];
+    customIterator[Symbol.iterator] = function* () { yield 400; yield 401; yield 403; yield 200; };
+    const changingEntry = [400, 401, 403];
+    let reads = 0;
+    Object.defineProperty(changingEntry, 0, { get: () => reads++ === 0 ? 400 : 200 });
+    for (const rejectionStatuses of [customIterator, changingEntry]) {
+      const result = await runLab({ ...receiver.config, rejectionStatuses,
+        rejectTamperedDuplicateSignature: true }, { secret });
+      assert.equal(result.success, false);
+      assert.ok(result.scenarios.slice(0, 4).every((report) => report.passed));
+      const replay = result.scenarios.at(-1);
+      assert.equal(replay.scenario, 'tampered_duplicate_signature');
+      assert.deepEqual(replay.httpStatuses, [200, 200]);
+      assert.equal(replay.passed, false);
+    }
+    assert.equal(reads, 1);
+  } finally {
+    await receiver.stop();
+  }
+});
+
+test('rejection status validation does not trust caller-controlled array methods', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  const invalid = [200];
+  invalid.findIndex = () => -1;
+  for (const rejectionStatuses of [invalid, [400, , 403]]) {
+    let requests = 0;
+    await assert.rejects(runLab({ endpoint: 'http://127.0.0.1:3000/webhook',
+      observer: 'http://127.0.0.1:3000/state', rejectionStatuses }, {
+      secret, request: async () => { requests++; throw new Error('unexpected request'); },
+    }), /Invalid expected HTTP statuses/);
+    assert.equal(requests, 0);
+  }
+});
