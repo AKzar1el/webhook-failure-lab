@@ -757,6 +757,11 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
   const observe = async () => (await observeState()).processedCount;
   let expectedCount = await observe();
   const now = clock();
+  // The baseline always signs a timestamp one hour in the past. Validate the
+  // clock before sending any events, including the ISO date used in the body.
+  if (!Number.isSafeInteger(now) || now < 3600 || !Number.isFinite(new Date(now * 1000).getTime())) {
+    throw new TypeError('Lab clock must return integer Unix seconds at least 3600 within the supported date range');
+  }
   const id = `wfl_${randomUUID().replaceAll('-', '')}`;
   const body = JSON.stringify({ type: 'test.created', timestamp: new Date(now * 1000).toISOString(), data: { id } });
 
