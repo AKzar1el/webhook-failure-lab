@@ -317,11 +317,12 @@ function checkOptions(config, secret, previousSecret, retiredSecret, tenantBSecr
   if (asyncAckDelivery !== undefined && typeof asyncAckDelivery !== 'boolean') {
     throw new TypeError('asyncAckDelivery must be a boolean');
   }
-  const asyncAckWaitMs = config.asyncAckWaitMs === undefined ? 1000 : config.asyncAckWaitMs;
+  const configuredAsyncAckWaitMs = config.asyncAckWaitMs;
+  const asyncAckWaitMs = configuredAsyncAckWaitMs === undefined ? 1000 : configuredAsyncAckWaitMs;
   if (!Number.isInteger(asyncAckWaitMs) || asyncAckWaitMs < 100 || asyncAckWaitMs > 5000) {
     throw new TypeError('asyncAckWaitMs must be an integer between 100 and 5000');
   }
-  if (!asyncAckDelivery && config.asyncAckWaitMs !== undefined) {
+  if (!asyncAckDelivery && configuredAsyncAckWaitMs !== undefined) {
     throw new TypeError('asyncAckWaitMs requires asyncAckDelivery');
   }
   const rejectMalformedSignedPayload = config.rejectMalformedSignedPayload;
