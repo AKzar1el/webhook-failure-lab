@@ -76,7 +76,7 @@ services. `--timeouts` and `--lost-ack` are mutually exclusive modes.
 ## Integrate a local receiver
 
 1. Run the application under test **locally** with the Standard Webhooks `whsec_` test secret from `WFL_SECRET`. Use a random synthetic key distinct from production credentials.
-2. Add a read-only development-only `GET /state` endpoint reporting a `processedCount` non-negative integer. It should measure a meaningful **committed effect**, not mere request receipt. Return valid UTF-8 JSON and keep the decoded response at or below 64 KiB; malformed or larger responses abort verification. Never expose it publicly.
+2. Add a read-only development-only `GET /state` endpoint reporting a `processedCount` non-negative integer. It should measure a meaningful **committed effect**, not mere request receipt. Return valid UTF-8 JSON with unique top-level field names and keep the decoded response at or below 64 KiB; malformed, ambiguous or larger responses abort verification. Never expose it publicly.
 3. Create `lab.json`:
 
 ```json

@@ -13,6 +13,42 @@ import { startMock } from '../src/mock.mjs';
 
 const execFileAsync = promisify(execFile);
 
+test('ambiguous top-level observer JSON fields abort before delivery', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  const config = { endpoint: 'http://127.0.0.1:3000/webhook', observer: 'http://127.0.0.1:3000/state' };
+  for (const body of [
+    '{"processedCount":1,"processedCount":0}',
+    '{"processedCount":0,"processedCount":0}',
+    '{"processedCount":1,"processed\\u0043ount":0}',
+    '{"processedCount":0,"resourceVersion":3,"resourceVersion":1}',
+  ]) {
+    let deliveries = 0;
+    await assert.rejects(runLab(config, { secret, request: async (_url, init) => {
+      if (init.method === 'POST') {
+        deliveries++;
+        return new Response(null, { status: 200 });
+      }
+      return new Response(body, { status: 200 });
+    } }), { name: 'SyntaxError', message: 'Observer JSON must have unique top-level fields' });
+    assert.equal(deliveries, 0);
+  }
+});
+
+test('ambiguous observer evidence after a delivery stops verification', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  const config = { endpoint: 'http://127.0.0.1:3000/webhook', observer: 'http://127.0.0.1:3000/state' };
+  let deliveries = 0;
+  await assert.rejects(runLab(config, { secret, request: async (_url, init) => {
+    if (init.method === 'POST') {
+      deliveries++;
+      return new Response(null, { status: 200 });
+    }
+    return new Response(deliveries === 0 ? '{"processedCount":0}' :
+      '{"processedCount":0,"processedCount":1}', { status: 200 });
+  } }), { name: 'SyntaxError', message: 'Observer JSON must have unique top-level fields' });
+  assert.equal(deliveries, 1);
+});
+
 test('invalid UTF-8 in otherwise parseable observer JSON aborts before delivery', async () => {
   const secret = 'whsec_' + randomBytes(32).toString('base64');
   let deliveries = 0;
@@ -46,7 +82,8 @@ test('valid multibyte observer JSON remains usable', async () => {
       const response = await fetch(url, init);
       if (init.method !== 'GET') return response;
       const state = await response.json();
-      const bytes = Buffer.from(JSON.stringify({ ...state, note: '\u20ac' }));
+      const bytes = Buffer.from(JSON.stringify({ ...state, note: '\u20ac { "processedCount": 42 }',
+        metadata: [{ processedCount: 7 }, { processedCount: 8 }] }));
       const split = bytes.indexOf(0xe2) + 1;
       return new Response(new ReadableStream({ start(controller) {
         controller.enqueue(bytes.subarray(0, split));
