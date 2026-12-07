@@ -69,6 +69,28 @@ test('detects HTTP 405 response missing required Allow: POST', async () => {
   });
 });
 
+test('Allow must advertise the case-sensitive POST method token', async () => {
+  await withReceiver({}, async (config) => {
+    for (const [allow, expected] of [['post', false], ['GET, PoSt', false],
+      ['POSTER', false], ['OPTIONS, POST', true], ['POST', true]]) {
+      const result = await runLab({ ...config, rejectWrongHttpMethodRetry: true }, {
+        secret, request: async (url, init) => {
+          const response = await fetch(url, init);
+          if (init.method !== 'PUT') return response;
+          const headers = new Headers(response.headers);
+          headers.set('allow', allow);
+          return new Response(response.body, { status: response.status, headers });
+        },
+      });
+      const probe = result.scenarios.at(-1);
+      assert.deepEqual(probe.httpStatuses, [405, 200, 200]);
+      assert.equal(probe.allowPost, expected, allow);
+      assert.equal(probe.passed, expected, allow);
+      assert.equal(result.success, expected, allow);
+    }
+  });
+});
+
 test('missing method validation fails the explicit opt-in POST-only contract', async () => {
   await withReceiver({ supportHttpMethodValidation: false }, async (config) => {
     const result = await runLab({ ...config, rejectWrongHttpMethodRetry: true }, { secret });
