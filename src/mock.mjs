@@ -275,6 +275,10 @@ export async function startMock({ secret, previousSecret, retiredSecret, tenantB
     }
     const duplicateWireContentEncoding = wireContentEncodings.length > 1 &&
       typeof id === 'string' && id.startsWith('wfl_dupencoding_');
+    // Keep repeated physical encoding fields confined to the explicit fault probe.
+    if (wireContentEncodings.length > 1 && !duplicateWireContentEncoding) {
+      res.writeHead(400); res.end('ambiguous physical content encoding'); return;
+    }
     const headerCaseProbe = typeof id === 'string' && id.startsWith('wfl_headercase_');
     const mixedWebhookHeaders = wireWebhookHeaderNames.some((name) => name !== name.toLowerCase());
     let missingEventBodyId;

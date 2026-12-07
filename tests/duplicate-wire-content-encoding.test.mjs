@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
+import { request } from 'node:http';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { runLab } from '../src/run.mjs';
 import { startMock } from '../src/mock.mjs';
+import { sign } from '../src/standard.mjs';
 
 const execFileAsync = promisify(execFile);
 const secret = 'whsec_' + randomBytes(32).toString('base64');
@@ -27,6 +29,42 @@ test('conflicting physical Content-Encoding fields reject in both orders before 
     assert.deepEqual(report.httpStatuses, [400, 400, 200, 200]);
     assert.deepEqual(report.observedCounts, [1, 1, 2, 2]);
     assert.equal(report.expectedProcessedCount, 2);
+  });
+});
+
+test('ordinary events reject repeated physical Content-Encoding before dedupe', async () => {
+  await withReceiver({}, async ({ endpoint, observer }) => {
+    const id = 'evt_ordinary_duplicate_content_encoding';
+    const timestamp = Math.floor(Date.now() / 1000);
+    const body = '{"data":{"id":"resource"}}';
+    const signature = sign({ secret, id, timestamp, body });
+    const send = (encodings) => new Promise((resolve, reject) => {
+      const req = request(endpoint, { method: 'POST', headers: [
+        'Host', new URL(endpoint).host, 'Content-Length', String(Buffer.byteLength(body)),
+        'Connection', 'close', 'Content-Type', 'application/json',
+        'Webhook-Id', id, 'Webhook-Timestamp', String(timestamp), 'Webhook-Signature', signature,
+        ...encodings.flatMap((encoding, index) => [index ? 'content-encoding' : 'Content-Encoding', encoding]),
+      ] }, (res) => {
+        res.resume();
+        res.once('end', () => resolve(res.statusCode));
+        res.once('error', reject);
+      });
+      req.once('error', reject);
+      req.setTimeout(2000, () => req.destroy(new Error('request timeout')));
+      req.end(body);
+    });
+    const count = async () => (await fetch(observer, { signal: AbortSignal.timeout(2000) })
+      .then((response) => response.json())).processedCount;
+    for (const encodings of [['identity', 'gzip'], ['gzip', 'identity'], ['identity', 'identity']]) {
+      assert.equal(await send(encodings), 400);
+      assert.equal(await count(), 0);
+    }
+    assert.equal(await send(['identity']), 200);
+    assert.equal(await count(), 1);
+    assert.equal(await send(['identity', 'identity']), 400);
+    assert.equal(await count(), 1);
+    assert.equal(await send(['identity']), 200);
+    assert.equal(await count(), 1);
   });
 });
 
