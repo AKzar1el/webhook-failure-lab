@@ -726,6 +726,10 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
         !isExactObserverInteger(result.resourceVersion, integerLiterals.get('resourceVersion'))) {
       throw new Error('Observer must return non-negative integer resourceVersion');
     }
+    if (resourceId !== undefined && result.resourceState != null &&
+        !['missing', 'created', 'activated'].includes(result.resourceState)) {
+      throw new Error('Observer must return missing, created or activated resourceState');
+    }
     return result;
   };
   const observe = async () => (await observeState()).processedCount;
