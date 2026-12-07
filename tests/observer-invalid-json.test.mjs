@@ -13,6 +13,29 @@ import { startMock } from '../src/mock.mjs';
 
 const execFileAsync = promisify(execFile);
 
+test('non-200 observer responses cancel unread bodies before aborting delivery', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  const config = { endpoint: 'http://127.0.0.1:3000/webhook', observer: 'http://127.0.0.1:3000/state' };
+  for (const status of [302, 503]) {
+    for (const cancelFails of [false, true]) {
+      let cancellations = 0;
+      let deliveries = 0;
+      await assert.rejects(runLab(config, { secret, request: async (_url, init) => {
+        if (init.method === 'POST') {
+          deliveries++;
+          return new Response(null, { status: 200 });
+        }
+        return new Response(new ReadableStream({ cancel() {
+          cancellations++;
+          if (cancelFails) throw new Error('PRIVATE_CANCEL_DETAIL');
+        } }), { status });
+      } }), { message: `Observer returned HTTP ${status}` });
+      assert.equal(cancellations, 1);
+      assert.equal(deliveries, 0);
+    }
+  }
+});
+
 test('invalid resource-state evidence stops ordering checks without exposing its contents', async () => {
   const secret = 'whsec_' + randomBytes(32).toString('base64');
   const marker = 'PRIVATE_RESOURCE_STATE';

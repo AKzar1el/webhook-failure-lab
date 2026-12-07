@@ -691,7 +691,11 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const target = new URL(observerUrl);
     if (resourceId !== undefined) target.searchParams.set('resourceId', resourceId);
     const response = await request(target, { method: 'GET', redirect: 'manual', signal: timeout() });
-    if (response.status !== 200) throw new Error(`Observer returned HTTP ${response.status}`);
+    if (response.status !== 200) {
+      // Release unread response bodies without letting cleanup mask the HTTP error.
+      void response.body?.cancel().catch(() => {});
+      throw new Error(`Observer returned HTTP ${response.status}`);
+    }
     // Fetch exposes decoded bytes, so this also bounds compressed responses.
     const chunks = [];
     let bytes = 0;
