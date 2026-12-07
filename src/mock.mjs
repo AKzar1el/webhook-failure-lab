@@ -252,12 +252,19 @@ export async function startMock({ secret, previousSecret, retiredSecret, tenantB
     const duplicateWireId = wireEventIds.length > 1 &&
       (wireEventIds[0].startsWith('wfl_dupheader_') ||
         wireEventIds[0].startsWith('wfl_eqdupheader_'));
+    // Wire ambiguity is invalid even when signature verification is disabled.
+    if (wireEventIds.length > 1 && !duplicateWireId) {
+      res.writeHead(400); res.end('duplicate wire event ID'); return;
+    }
     const identicalDuplicateWireId = duplicateWireId &&
       wireEventIds.every((wireId) => wireId === wireEventIds[0]);
     // Explicitly use the first physical field for the broken first-wins fixture.
     const id = duplicateWireId ? wireEventIds[0] : req.headers['webhook-id'];
     const duplicateWireTimestamp = wireTimestamps.length > 1 &&
       typeof id === 'string' && id.startsWith('wfl_dupts_');
+    if (wireTimestamps.length > 1 && !duplicateWireTimestamp) {
+      res.writeHead(400); res.end('duplicate wire timestamp'); return;
+    }
     const duplicateWireSignature = wireSignatures.length > 1 &&
       typeof id === 'string' && id.startsWith('wfl_dupsig_');
     // Node joins repeated signature fields with commas, which can leave the
