@@ -43,6 +43,37 @@ test('versioned check detects a receiver accepting and applying a stale update',
   });
 });
 
+test('versioned check rejects fractional resource versions rounded to the expected integer', async () => {
+  await withReceiver({}, async (config) => {
+    let versionObservations = 0;
+    await assert.rejects(runLab({ ...config, versionedOutOfOrderUpdates: true }, {
+      secret, request: async (url, init) => {
+        const response = await fetch(url, init);
+        if (init.method !== 'GET' || !new URL(url).searchParams.has('resourceId')) return response;
+        versionObservations++;
+        const { processedCount, resourceVersion } = await response.json();
+        return new Response(`{"processedCount":${processedCount},"resourceVersion":${resourceVersion}.00000000000000001}`);
+      },
+    }), /Observer must return non-negative integer resourceVersion/);
+    assert.equal(versionObservations, 1);
+  });
+});
+
+test('versioned check accepts exact integer resource versions in exponent notation', async () => {
+  await withReceiver({}, async (config) => {
+    const result = await runLab({ ...config, versionedOutOfOrderUpdates: true }, {
+      secret, request: async (url, init) => {
+        const response = await fetch(url, init);
+        if (init.method !== 'GET' || !new URL(url).searchParams.has('resourceId')) return response;
+        const { processedCount, resourceVersion } = await response.json();
+        return new Response(`{"processedCount":${processedCount},"resource\\u0056ersion":${resourceVersion}00e-2}`);
+      },
+    });
+    assert.equal(result.success, true);
+    assert.deepEqual(result.scenarios.at(-1).observedResourceVersions, [1, 3, 3]);
+  });
+});
+
 test('versioned check detects reject-after-commit of a stale update', async () => {
   await withReceiver({ unsafeCommitStaleVersionBeforeReject: true }, async (config) => {
     const result = await runLab({ ...config, versionedOutOfOrderUpdates: true }, { secret });
