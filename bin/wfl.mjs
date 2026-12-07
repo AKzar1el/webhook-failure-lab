@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readFile } from 'node:fs/promises';
+import { uniqueTopLevelFields } from '../src/json-fields.mjs';
 import { runLab } from '../src/run.mjs';
 import { toSarif, toSarifExecutionError } from '../src/sarif.mjs';
 import { toJunit, toJunitExecutionError } from '../src/junit.mjs';
@@ -24,6 +25,9 @@ async function main() {
       if (!(error instanceof SyntaxError)) throw error;
       throw new SyntaxError('Configuration is not valid JSON');
     }
+    // JSON.parse silently keeps the last occurrence of a repeated key.
+    // Reject ambiguous configuration before opening any loopback connection.
+    uniqueTopLevelFields(configText, 'Configuration must have unique top-level fields');
     const result = await runLab(config, { secret: process.env.WFL_SECRET,
       previousSecret: process.env.WFL_PREVIOUS_SECRET, retiredSecret: process.env.WFL_RETIRED_SECRET,
       tenantBSecret: process.env.WFL_TENANT_B_SECRET });

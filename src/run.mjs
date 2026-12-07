@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Agent as HttpAgent, request as httpRequest } from 'node:http';
 import { gzipSync } from 'node:zlib';
+import { uniqueTopLevelFields } from './json-fields.mjs';
 import { requireLoopbackUrl } from './loopback.mjs';
 import { keyFromSecret, sign } from './standard.mjs';
 
@@ -8,25 +9,12 @@ const DEFAULT_TIMEOUT_MS = 3000;
 const MAX_OBSERVER_RESPONSE_BYTES = 64 * 1024;
 
 function inspectObserverFields(text) {
-  // JSON.parse has already validated syntax; scan complete string tokens so escaped
-  // names compare by their decoded value and nested metadata cannot collide.
-  const keys = new Set();
-  let depth = 0;
-  let previous;
   const integerLiterals = new Map();
-  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}\[\]:]/g)) {
-    const [token] = match;
-    if (token === '{' || token === '[') depth++;
-    else if (token === '}' || token === ']') depth--;
-    else if (token === ':' && depth === 1) {
-      const key = JSON.parse(previous);
-      if (keys.has(key)) throw new SyntaxError('Observer JSON must have unique top-level fields');
-      keys.add(key);
-      if (key === 'processedCount' || key === 'resourceVersion') {
-        integerLiterals.set(key, /^\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(text.slice(match.index + 1))?.[1]);
-      }
+  const fields = uniqueTopLevelFields(text, 'Observer JSON must have unique top-level fields');
+  for (const key of ['processedCount', 'resourceVersion']) {
+    if (fields.has(key)) {
+      integerLiterals.set(key, /^\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(text.slice(fields.get(key)))?.[1]);
     }
-    previous = token;
   }
   return integerLiterals;
 }
