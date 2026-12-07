@@ -13,6 +13,53 @@ import { startMock } from '../src/mock.mjs';
 
 const execFileAsync = promisify(execFile);
 
+test('invalid UTF-8 in otherwise parseable observer JSON aborts before delivery', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  let deliveries = 0;
+  const body = Buffer.concat([Buffer.from('{"processedCount":0,"note":"'),
+    Buffer.from([0xc3, 0x28]), Buffer.from('"}')]);
+  const server = createServer((request, response) => {
+    if (request.method === 'POST') {
+      deliveries++;
+      request.resume();
+      response.writeHead(200).end();
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'application/json' }).end(body);
+  });
+  try {
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    await assert.rejects(runLab({ endpoint: `${base}/webhook`, observer: `${base}/state` }, { secret }),
+      { name: 'SyntaxError', message: 'Observer must return valid UTF-8 JSON' });
+    assert.equal(deliveries, 0);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test('valid multibyte observer JSON remains usable', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  const receiver = await startMock({ secret });
+  try {
+    const result = await runLab(receiver.config, { secret, request: async (url, init) => {
+      const response = await fetch(url, init);
+      if (init.method !== 'GET') return response;
+      const state = await response.json();
+      const bytes = Buffer.from(JSON.stringify({ ...state, note: '\u20ac' }));
+      const split = bytes.indexOf(0xe2) + 1;
+      return new Response(new ReadableStream({ start(controller) {
+        controller.enqueue(bytes.subarray(0, split));
+        controller.enqueue(bytes.subarray(split));
+        controller.close();
+      } }), { status: response.status });
+    } });
+    assert.equal(result.success, true);
+  } finally {
+    await receiver.stop();
+  }
+});
+
 test('oversized observer responses fail before any delivery, including chunked and gzip responses', async () => {
   const secret = 'whsec_' + randomBytes(32).toString('base64');
   const payload = Buffer.alloc(65537, ' ');
