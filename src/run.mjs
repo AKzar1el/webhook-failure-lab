@@ -5,6 +5,7 @@ import { requireLoopbackUrl } from './loopback.mjs';
 import { keyFromSecret, sign } from './standard.mjs';
 
 const DEFAULT_TIMEOUT_MS = 3000;
+const MAX_OBSERVER_RESPONSE_BYTES = 64 * 1024;
 
 function postOnKeepAliveAgent(endpoint, { id, timestamp, signature, body, signal }, agent) {
   // A dedicated Node agent allows us to prove actual socket reuse, unlike fetch pooling.
@@ -654,7 +655,17 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     if (response.status !== 200) throw new Error(`Observer returned HTTP ${response.status}`);
     let result;
     try {
-      result = await response.json();
+      // Fetch exposes decoded bytes, so this also bounds compressed responses.
+      const chunks = [];
+      let bytes = 0;
+      for await (const chunk of response.body ?? []) {
+        bytes += chunk.byteLength;
+        if (bytes > MAX_OBSERVER_RESPONSE_BYTES) {
+          throw new RangeError(`Observer response exceeds ${MAX_OBSERVER_RESPONSE_BYTES} bytes`);
+        }
+        chunks.push(chunk);
+      }
+      result = JSON.parse(new TextDecoder().decode(Buffer.concat(chunks, bytes)));
     } catch (error) {
       // JSON parser diagnostics may expose observer response contents.
       if (!(error instanceof SyntaxError)) throw error;

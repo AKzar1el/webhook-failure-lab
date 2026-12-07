@@ -7,8 +7,62 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { gzipSync } from 'node:zlib';
+import { runLab } from '../src/run.mjs';
+import { startMock } from '../src/mock.mjs';
 
 const execFileAsync = promisify(execFile);
+
+test('oversized observer responses fail before any delivery, including chunked and gzip responses', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  const payload = Buffer.alloc(65537, ' ');
+  payload.write('{"processedCount":0}');
+  for (const framing of ['fixed', 'chunked', 'gzip']) {
+    let deliveries = 0;
+    const server = createServer((request, response) => {
+      if (request.method === 'POST') {
+        deliveries++;
+        request.resume();
+        response.writeHead(200).end();
+        return;
+      }
+      const body = framing === 'gzip' ? gzipSync(payload) : payload;
+      response.writeHead(200, {
+        'content-type': 'application/json',
+        ...(framing === 'gzip' ? { 'content-encoding': 'gzip' } : {}),
+        ...(framing !== 'chunked' ? { 'content-length': body.length } : {}),
+      });
+      if (framing === 'chunked') response.write(body.subarray(0, 32768));
+      response.end(framing === 'chunked' ? body.subarray(32768) : body);
+    });
+    try {
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      await assert.rejects(runLab({ endpoint: `${base}/webhook`, observer: `${base}/state` }, { secret }),
+        { name: 'RangeError', message: 'Observer response exceeds 65536 bytes' }, framing);
+      assert.equal(deliveries, 0, framing);
+    } finally {
+      await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    }
+  }
+});
+
+test('observer JSON at the exact byte limit remains usable', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  const receiver = await startMock({ secret });
+  try {
+    const result = await runLab(receiver.config, { secret, request: async (url, init) => {
+      const response = await fetch(url, init);
+      if (init.method !== 'GET') return response;
+      const payload = Buffer.alloc(65536, ' ');
+      payload.write(await response.text());
+      return new Response(payload, { status: response.status });
+    } });
+    assert.equal(result.success, true);
+  } finally {
+    await receiver.stop();
+  }
+});
 
 test('malformed observer JSON fails closed without echoing response fragments', async () => {
   const marker = 'PRIVATE_42';
