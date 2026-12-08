@@ -283,8 +283,9 @@ function checkOptions(config, secret, previousSecret, retiredSecret, tenantBSecr
   // Defaults apply only to omitted values; explicit null is invalid configuration.
   const { successStatus = 200, rejectionStatuses: configuredRejections = [400, 401, 403] } = config;
   const rejectionCount = Array.isArray(configuredRejections) ? configuredRejections.length : 0;
+  // There are only 100 possible 4xx codes. Bound validation and snapshot allocation.
   if (!Number.isInteger(successStatus) || successStatus < 200 || successStatus > 299 ||
-      !Number.isInteger(rejectionCount) || rejectionCount < 1 || rejectionCount > 0xffffffff) {
+      !Number.isInteger(rejectionCount) || rejectionCount < 1 || rejectionCount > 100) {
     throw new TypeError('Invalid expected HTTP statuses');
   }
   // Validate the same values the run will use, without invoking caller-owned array methods.
