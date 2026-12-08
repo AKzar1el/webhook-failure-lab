@@ -36,7 +36,7 @@ export function safeScenario(value) {
 // Allowlist receiver-reported observations before exporting CI artifacts.
 const evidenceFields = [
   'httpStatus', 'httpStatuses',
-  'retryAfterZero',
+  'retryAfterZero', 'allowPost',
   'observedProcessedCount', 'observedCounts', 'expectedProcessedCount',
   'observedResourceState', 'expectedResourceState',
   'observedResourceStates', 'expectedResourceStates',
@@ -44,6 +44,7 @@ const evidenceFields = [
   'observedResourceVersions', 'expectedResourceVersions',
 ];
 const syntheticStates = new Set(['missing', 'created', 'activated']);
+const booleanFields = new Set(['retryAfterZero', 'allowPost']);
 const httpStatusFields = new Set(['httpStatus', 'httpStatuses']);
 const stateFields = new Set([
   'observedResourceState', 'expectedResourceState',
@@ -56,7 +57,7 @@ const listFields = new Set([
 ]);
 
 export function evidenceFor(report) {
-  const safeScalar = (field, value) => field === 'retryAfterZero'
+  const safeScalar = (field, value) => booleanFields.has(field)
     ? typeof value === 'boolean'
     : stateFields.has(field)
       ? typeof value === 'string' && syntheticStates.has(value)
