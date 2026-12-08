@@ -21,6 +21,33 @@ test('explicit null HTTP status and timeout options reject before any requests',
   }
 });
 
+test('oversized rejection status policies reject before inspecting entries or sending requests', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  const rejectionStatuses = Array(101).fill(400);
+  let entryReads = 0;
+  let requests = 0;
+  Object.defineProperty(rejectionStatuses, 0, { get: () => { entryReads++; return 400; } });
+  await assert.rejects(runLab({ endpoint: 'http://127.0.0.1:3000/webhook',
+    observer: 'http://127.0.0.1:3000/state', rejectionStatuses }, {
+    secret, request: async () => { requests++; throw new Error('unexpected request'); },
+  }), /Invalid expected HTTP statuses/);
+  assert.equal(entryReads, 0);
+  assert.equal(requests, 0);
+});
+
+test('all 100 HTTP 4xx rejection status codes remain valid', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  const receiver = await startMock({ secret });
+  try {
+    const rejectionStatuses = Array.from({ length: 100 }, (_, index) => 400 + index);
+    const result = await runLab({ ...receiver.config, rejectionStatuses }, { secret });
+    assert.equal(result.success, true);
+    assert.equal(result.scenarios.length, 4);
+  } finally {
+    await receiver.stop();
+  }
+});
+
 test('opt-in probes use the validated config snapshot throughout an async run', async () => {
   const secret = 'whsec_' + randomBytes(32).toString('base64');
   const baseline = ['valid_delivery', 'duplicate_delivery', 'tampered_body', 'stale_timestamp'];
