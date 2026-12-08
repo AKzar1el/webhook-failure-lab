@@ -26,6 +26,28 @@ test('tampered payload is rejected', () => {
   const signature = sign(sample);
   assert.equal(verify({ ...sample, body: '{"x":2}', signature, now: sample.timestamp }), false);
 });
+test('signing and verification reject ill-formed string bodies before UTF-8 replacement', () => {
+  const replacement = { ...sample, body: '\ufffd' };
+  const signature = sign(replacement);
+  for (const body of ['\ud800', '\udc00', 'before\ud800after', '\udc00\ud800']) {
+    assert.throws(() => sign({ ...sample, body }), TypeError);
+    const normalizedSignature = sign({ ...sample, body: body.toWellFormed() });
+    assert.equal(verify({ ...sample, body, signature: normalizedSignature, now: sample.timestamp }), false);
+  }
+  assert.equal(verify({ ...replacement, signature, now: sample.timestamp }), true);
+});
+test('signing preserves well-formed Unicode and explicit raw bytes', () => {
+  for (const body of ['\ud83d\ude80 caf\u00e9', '{"x":"\\ud800"}', '\ufffd']) {
+    const bytes = Buffer.from(body, 'utf8');
+    const signature = sign({ ...sample, body });
+    assert.equal(sign({ ...sample, body: bytes }), signature);
+    assert.equal(verify({ ...sample, body: bytes, signature, now: sample.timestamp }), true);
+  }
+  const body = Buffer.from([0xff, 0x80]);
+  const signature = sign({ ...sample, body });
+  assert.equal(verify({ ...sample, body, signature, now: sample.timestamp }), true);
+  assert.equal(verify({ ...sample, body: body.toString('utf8'), signature, now: sample.timestamp }), false);
+});
 test('stale signed timestamp is rejected', () => {
   assert.equal(verify({ ...sample, signature: sign(sample), now: sample.timestamp + 3600 }), false);
 });
