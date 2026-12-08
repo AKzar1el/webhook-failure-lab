@@ -18,6 +18,11 @@ export function sign({ secret, id, timestamp, body }) {
       timestamp < 0 || (typeof body !== 'string' && !Buffer.isBuffer(body))) {
     throw new TypeError('Invalid signed webhook metadata or raw body');
   }
+  // Node's UTF-8 encoder replaces unpaired surrogates, making distinct string
+  // bodies authenticate as the same bytes. Buffers intentionally remain byte-exact.
+  if (typeof body === 'string' && !body.isWellFormed()) {
+    throw new TypeError('Signed string body must contain well-formed Unicode');
+  }
   const digest = createHmac('sha256', keyFromSecret(secret))
     .update(`${id}.${timestamp}.`, 'utf8')
     .update(body)
