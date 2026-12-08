@@ -932,9 +932,9 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const afterCorrected = await observe();
     const replay = await send('POST');
     const afterReplay = await observe();
-    // HTTP method tokens are case-sensitive, unlike header field names.
+    // HTTP method tokens are case-sensitive; only SP and HTAB are list whitespace.
     const allowPost = wrongMethod.headers?.get?.('allow')?.split(',')
-      .some((method) => method.trim() === 'POST') ?? false;
+      .some((method) => /^[ \t]*POST[ \t]*$/.test(method)) ?? false;
     const expectedProcessedCount = expectedCount + 1;
     const httpStatuses = [wrongMethod.status, corrected.status, replay.status];
     const observedCounts = [afterWrongMethod, afterCorrected, afterReplay];

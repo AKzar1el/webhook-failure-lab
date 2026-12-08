@@ -76,10 +76,11 @@ test('detects HTTP 405 response missing required Allow: POST', async () => {
   });
 });
 
-test('Allow must advertise the case-sensitive POST method token', async () => {
+test('Allow must advertise the case-sensitive POST token with only HTTP whitespace', async () => {
   await withReceiver({}, async (config) => {
     for (const [allow, expected] of [['post', false], ['GET, PoSt', false],
-      ['POSTER', false], ['OPTIONS, POST', true], ['POST', true]]) {
+      ['POSTER', false], ['OPTIONS,\u00a0POST', false], ['POST\u00a0, GET', false],
+      ['OPTIONS, \tPOST\t , GET', true], ['OPTIONS, POST', true], ['POST', true]]) {
       const result = await runLab({ ...config, rejectWrongHttpMethodRetry: true }, {
         secret, request: async (url, init) => {
           const response = await fetch(url, init);
