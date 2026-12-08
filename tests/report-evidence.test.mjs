@@ -73,6 +73,25 @@ test('CI failure evidence retains the Allow POST verdict but not raw header valu
   assert.ok(!sarif.includes(marker));
 });
 
+test('CI failure evidence retains the distinct-signatures verdict without exposing signatures', () => {
+  const marker = 'PRIVATE_SIGNATURE_BYTES';
+  for (const distinctSignatures of [false, true]) {
+    const report = { scenario: 'concurrent_resigned_duplicate_delivery', passed: false,
+      distinctSignatures, signatures: [marker, marker], httpStatuses: [200, 200, 200] };
+    assert.deepEqual(evidenceFor(report), { distinctSignatures, httpStatuses: [200, 200, 200] });
+    const result = { success: false, scenarios: [report] };
+    const junit = toJunit(result);
+    const sarif = toSarif(result).runs[0].results[0].message.text;
+    assert.ok(junit.includes(`&quot;distinctSignatures&quot;:${distinctSignatures}`));
+    assert.ok(sarif.includes(`"distinctSignatures":${distinctSignatures}`));
+    assert.ok(!junit.includes(marker));
+    assert.ok(!sarif.includes(marker));
+  }
+  for (const distinctSignatures of [0, 1, 'true', null, { signature: marker }]) {
+    assert.deepEqual(evidenceFor({ distinctSignatures }), {});
+  }
+});
+
 test('CI failure evidence preserves recovery outcomes and retry checkpoints', () => {
   const marker = 'PRIVATE_RECEIVER_INSTANCE';
   const report = { scenario: 'client_timeout_before_commit', passed: false,
