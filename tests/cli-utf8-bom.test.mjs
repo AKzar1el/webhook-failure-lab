@@ -139,3 +139,44 @@ test('CLI does not mistake nested metadata or quoted strings for top-level confi
     await rm(directory, { recursive: true });
   }
 });
+
+test('CLI rejects escaped unpaired surrogates in URLs before any loopback traffic', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  let requests = 0;
+  const server = createServer((_request, response) => {
+    requests++;
+    response.writeHead(503).end();
+  });
+  const directory = await mkdtemp(join(tmpdir(), 'wfl-illformed-url-'));
+  try {
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const configPath = join(directory, 'config.json');
+    const config = { endpoint: `${base}/webhook`, observer: `${base}/state` };
+    for (const [field, value] of [
+      ['endpoint', `${base}/web\ud800hook`],
+      ['observer', `${base}/state?q=\udc00`],
+    ]) {
+      await writeFile(configPath, JSON.stringify({ ...config, [field]: value }), 'utf8');
+      for (const format of ['json', 'junit', 'sarif']) {
+        await assert.rejects(execFileAsync(process.execPath,
+          ['bin/wfl.mjs', 'run', configPath, '--format', format],
+          { env: { ...process.env, WFL_SECRET: secret } }), (error) => {
+          assert.equal(error.code, 2);
+          if (format === 'json') {
+            assert.match(error.stderr, /well-formed Unicode/);
+          } else if (format === 'junit') {
+            assert.match(error.stdout, /errors="1"/);
+          } else {
+            assert.equal(JSON.parse(error.stdout).runs[0].invocations[0].executionSuccessful, false);
+          }
+          return true;
+        });
+        assert.equal(requests, 0, `${field}: ${format}`);
+      }
+    }
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(directory, { recursive: true });
+  }
+});

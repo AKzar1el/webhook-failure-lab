@@ -3,6 +3,11 @@ export function requireLoopbackUrl(raw, label = 'endpoint') {
   if (typeof raw !== 'string' || /[\x00-\x20\x7f\\]/.test(raw)) {
     throw new TypeError(`${label} must be an absolute URL without literal spaces, control characters or backslashes`);
   }
+  // JSON escapes can introduce lone surrogates even in valid UTF-8 input.
+  // URL would silently replace them with U+FFFD, changing the requested target.
+  if (!raw.isWellFormed()) {
+    throw new TypeError(`${label} must contain well-formed Unicode`);
+  }
   // Require an explicit authority before WHATWG URL normalization can repair it.
   const match = /^[a-z][a-z0-9+.-]*:\/\/([^/?#\\\s]+)(?=[/?#]|$)(\/[^?#]*)?/i.exec(raw);
   const authority = match?.[1];
