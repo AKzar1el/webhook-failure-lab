@@ -280,8 +280,8 @@ function checkOptions(config, secret, previousSecret, retiredSecret, tenantBSecr
   const endpoint = requireLoopbackUrl(config.endpoint, 'endpoint');
   const observer = requireLoopbackUrl(config.observer, 'observer');
   keyFromSecret(secret);
-  const successStatus = config.successStatus ?? 200;
-  const configuredRejections = config.rejectionStatuses ?? [400, 401, 403];
+  // Defaults apply only to omitted values; explicit null is invalid configuration.
+  const { successStatus = 200, rejectionStatuses: configuredRejections = [400, 401, 403] } = config;
   const rejectionCount = Array.isArray(configuredRejections) ? configuredRejections.length : 0;
   if (!Number.isInteger(successStatus) || successStatus < 200 || successStatus > 299 ||
       !Number.isInteger(rejectionCount) || rejectionCount < 1 || rejectionCount > 0xffffffff) {
@@ -297,7 +297,7 @@ function checkOptions(config, secret, previousSecret, retiredSecret, tenantBSecr
     }
     rejectionStatuses.push(status);
   }
-  const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const { timeoutMs = DEFAULT_TIMEOUT_MS } = config;
   if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 10000) {
     throw new TypeError('timeoutMs must be between 100 and 10000');
   }

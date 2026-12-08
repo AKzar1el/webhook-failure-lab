@@ -4,6 +4,23 @@ import { randomBytes } from 'node:crypto';
 import { runLab } from '../src/run.mjs';
 import { startMock } from '../src/mock.mjs';
 
+test('explicit null HTTP status and timeout options reject before any requests', async () => {
+  const secret = 'whsec_' + randomBytes(32).toString('base64');
+  const config = { endpoint: 'http://127.0.0.1:3000/webhook',
+    observer: 'http://127.0.0.1:3000/state' };
+  for (const [field, message] of [
+    ['successStatus', /Invalid expected HTTP statuses/],
+    ['rejectionStatuses', /Invalid expected HTTP statuses/],
+    ['timeoutMs', /timeoutMs must be between/],
+  ]) {
+    let requests = 0;
+    await assert.rejects(runLab({ ...config, [field]: null }, { secret,
+      request: async () => { requests++; throw new Error('unexpected request'); },
+    }), message, field);
+    assert.equal(requests, 0, field);
+  }
+});
+
 test('opt-in probes use the validated config snapshot throughout an async run', async () => {
   const secret = 'whsec_' + randomBytes(32).toString('base64');
   const baseline = ['valid_delivery', 'duplicate_delivery', 'tampered_body', 'stale_timestamp'];
