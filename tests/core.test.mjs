@@ -22,6 +22,19 @@ test('multi-signature header accepts any authentic v1 entry, not just the first'
   assert.equal(check(`v2,ignored ${invalid}`), false);
   assert.equal(check(''), false);
 });
+test('verification skips impossible signature lengths before converting to bytes', (t) => {
+  const valid = sign(sample);
+  const oversized = 'v1,' + 'A'.repeat(4096);
+  const short = 'v1,short';
+  const unicode = '\u00e9'.repeat(valid.length);
+  const convert = t.mock.method(Buffer, 'from');
+  const check = (signature) => verify({ ...sample, signature, now: sample.timestamp });
+  assert.equal(check(`${oversized} ${short} ${unicode}`), false);
+  assert.equal(check(`  ${oversized}\t${valid}  `), true);
+  const converted = convert.mock.calls.map(({ arguments: args }) => args[0]);
+  assert.equal(converted.includes(oversized), false);
+  assert.equal(converted.includes(short), false);
+});
 test('tampered payload is rejected', () => {
   const signature = sign(sample);
   assert.equal(verify({ ...sample, body: '{"x":2}', signature, now: sample.timestamp }), false);
