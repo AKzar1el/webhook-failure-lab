@@ -696,7 +696,24 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
   };
   const observeState = async (resourceId, observerUrl = options.observer) => {
     const target = new URL(observerUrl);
-    if (resourceId !== undefined) target.searchParams.set('resourceId', resourceId);
+    if (resourceId !== undefined) {
+      // URLSearchParams.set() reserializes the entire query, including unrelated
+      // values. Preserve their wire representation while replacing resourceId.
+      const replacement = new URLSearchParams({ resourceId }).toString();
+      const segments = target.search ? target.search.slice(1).split('&') : [];
+      const query = [];
+      let replaced = false;
+      for (const segment of segments) {
+        if (new URLSearchParams(`?${segment}`).has('resourceId')) {
+          if (!replaced) query.push(replacement);
+          replaced = true;
+        } else {
+          query.push(segment);
+        }
+      }
+      if (!replaced) query.push(replacement);
+      target.search = `?${query.join('&')}`;
+    }
     const response = await request(target, { method: 'GET', redirect: 'manual', signal: timeout() });
     if (response.status !== 200) {
       // Release unread response bodies without letting cleanup mask the HTTP error.
