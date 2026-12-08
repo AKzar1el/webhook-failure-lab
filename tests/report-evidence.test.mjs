@@ -73,6 +73,44 @@ test('CI failure evidence retains the Allow POST verdict but not raw header valu
   assert.ok(!sarif.includes(marker));
 });
 
+test('CI failure evidence preserves recovery outcomes and retry checkpoints', () => {
+  const marker = 'PRIVATE_RECEIVER_INSTANCE';
+  const report = { scenario: 'client_timeout_before_commit', passed: false,
+    firstAttemptOutcome: 'client_timeout', retryHttpStatus: 200,
+    replayHttpStatus: 200, observedCountAfterTimeout: 1,
+    observedCountAfterRetry: 1, observedProcessedCount: 1,
+    expectedProcessedCount: 2, receiverInstanceIds: [marker] };
+  const { scenario, passed, receiverInstanceIds, ...expected } = report;
+  assert.deepEqual(evidenceFor(report), expected);
+  const result = { success: false, scenarios: [report] };
+  const junit = toJunit(result);
+  const sarif = toSarif(result).runs[0].results[0].message.text;
+  for (const [field, value] of Object.entries(expected)) {
+    const fragment = JSON.stringify({ [field]: value }).slice(1, -1);
+    assert.ok(junit.includes(fragment.replaceAll('"', '&quot;')), field);
+    assert.ok(sarif.includes(fragment), field);
+  }
+  assert.ok(!junit.includes(marker));
+  assert.ok(!sarif.includes(marker));
+});
+
+test('recovery evidence accepts only canonical outcomes and bounded typed observations', () => {
+  for (const firstAttemptOutcome of ['transport_error', 'client_timeout', 'http_100', 'http_599']) {
+    assert.deepEqual(evidenceFor({ firstAttemptOutcome }), { firstAttemptOutcome });
+  }
+  for (const firstAttemptOutcome of ['http_000', 'http_099', 'http_600', 'http_200\n',
+    'http_0200', 'transport_error: private', {}, 200, null]) {
+    assert.deepEqual(evidenceFor({ firstAttemptOutcome }), {});
+  }
+  const valid = { retryHttpStatuses: [200, 503], observedCountAfterLostAck: 0 };
+  assert.deepEqual(evidenceFor(valid), valid);
+  const invalid = { retryHttpStatus: 0, replayHttpStatus: '200', retryHttpStatuses: [200, 999],
+    observedCountAfterLostAck: -1, observedCountAfterTimeout: true,
+    observedCountAfterRetry: Number.MAX_SAFE_INTEGER + 1 };
+  assert.deepEqual(evidenceFor(invalid), {});
+  assert.deepEqual(evidenceFor({ retryHttpStatuses: Array(17).fill(200) }), {});
+});
+
 test('CI evidence omits negative counts and resource versions without hiding valid zeros', () => {
   const observations = {
     httpStatus: 200, retryAfterZero: false,
