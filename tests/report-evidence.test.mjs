@@ -29,6 +29,7 @@ test('CI evidence never exports a field with the wrong primitive type', () => {
     httpStatus: true,
     httpStatuses: [200, 'created'],
     retryAfterZero: 0,
+    allowPost: 'POST',
     observedProcessedCount: false,
     expectedProcessedCount: 'missing',
     observedCounts: [1, true],
@@ -47,6 +48,7 @@ test('CI evidence never exports a field with the wrong primitive type', () => {
 test('valid typed CI evidence remains unchanged', () => {
   const report = {
     httpStatus: 200, httpStatuses: [429, 200], retryAfterZero: false,
+    allowPost: true,
     observedProcessedCount: 2, expectedProcessedCount: 2, observedCounts: [1, 2],
     observedResourceState: 'activated', expectedResourceState: 'created',
     observedResourceStates: ['missing', 'created'], expectedResourceStates: ['created'],
@@ -54,6 +56,21 @@ test('valid typed CI evidence remains unchanged', () => {
     observedResourceVersions: [1, 3], expectedResourceVersions: [3],
   };
   assert.deepEqual(evidenceFor(report), report);
+});
+
+test('CI failure evidence retains the Allow POST verdict but not raw header values', () => {
+  const marker = 'PRIVATE_ALLOW_HEADER';
+  const report = { scenario: 'wrong_http_method_retry', passed: false,
+    httpStatuses: [405, 200, 200], observedCounts: [1, 2, 2],
+    allowPost: false, allow: marker, headers: { allow: marker } };
+  assert.equal(evidenceFor(report).allowPost, false);
+  const result = { success: false, scenarios: [report] };
+  const junit = toJunit(result);
+  const sarif = toSarif(result).runs[0].results[0].message.text;
+  assert.match(junit, /&quot;allowPost&quot;:false/);
+  assert.match(sarif, /"allowPost":false/);
+  assert.ok(!junit.includes(marker));
+  assert.ok(!sarif.includes(marker));
 });
 
 test('CI evidence omits negative counts and resource versions without hiding valid zeros', () => {

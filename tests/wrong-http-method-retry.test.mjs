@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { runLab } from '../src/run.mjs';
 import { startMock } from '../src/mock.mjs';
+import { toJunit } from '../src/junit.mjs';
+import { toSarif } from '../src/sarif.mjs';
 
 const secret = 'whsec_' + randomBytes(32).toString('base64');
 const execFileAsync = promisify(execFile);
@@ -66,6 +68,11 @@ test('detects HTTP 405 response missing required Allow: POST', async () => {
     assert.deepEqual(probe.httpStatuses, [405, 200, 200]);
     assert.equal(probe.allowPost, false);
     assert.deepEqual(probe.observedCounts, [1, 2, 2]);
+    assert.match(toJunit(result), /&quot;allowPost&quot;:false/);
+    const findings = toSarif(result).runs[0].results;
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0].ruleId, 'WFL_WRONG_HTTP_METHOD_RETRY');
+    assert.match(findings[0].message.text, /"allowPost":false/);
   });
 });
 
