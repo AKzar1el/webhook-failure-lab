@@ -60,6 +60,21 @@ test('secret key length and base64 are validated', () => {
   assert.equal(keyFromSecret(secret).length, 32);
   assert.throws(() => keyFromSecret(secret + 'nope'));
 });
+test('signing key decoding is bounded before allocating decoded bytes', (t) => {
+  const valid = [24, 25, 63, 64].map((length) => Buffer.alloc(length, 42));
+  const oversized = 'whsec_' + Buffer.alloc(4096, 42).toString('base64');
+  const undersized = 'whsec_' + Buffer.alloc(21, 42).toString('base64');
+  const decode = t.mock.method(Buffer, 'from');
+  assert.throws(() => keyFromSecret(oversized), TypeError);
+  assert.throws(() => keyFromSecret(undersized), TypeError);
+  assert.equal(decode.mock.callCount(), 0);
+  for (const key of valid) {
+    assert.deepEqual(keyFromSecret('whsec_' + key.toString('base64')), key);
+  }
+  for (const length of [23, 65, 66]) {
+    assert.throws(() => keyFromSecret('whsec_' + Buffer.alloc(length, 42).toString('base64')), TypeError);
+  }
+});
 test('allows only local HTTP loopback', () => {
   assert.equal(requireLoopbackUrl('http://127.0.0.1:3123/webhook'), 'http://127.0.0.1:3123/webhook');
   for (const url of [

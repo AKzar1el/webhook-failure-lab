@@ -6,6 +6,11 @@ export function keyFromSecret(secret) {
     throw new TypeError('Secret must use the Standard Webhooks whsec_ base64 format');
   }
   const encoded = secret.slice(6);
+  // Canonical base64 for 24-64 bytes occupies 32-88 characters. Bound decoding
+  // before allocating a buffer; the decoded length and round trip still matter.
+  if (encoded.length < 32 || encoded.length > 88) {
+    throw new TypeError('Signing key must contain 24-64 base64-encoded bytes');
+  }
   const key = Buffer.from(encoded, 'base64');
   if (key.length < 24 || key.length > 64 || key.toString('base64') !== encoded) {
     throw new TypeError('Signing key must contain 24-64 base64-encoded bytes');
