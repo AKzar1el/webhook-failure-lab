@@ -92,6 +92,29 @@ test('CI failure evidence retains the distinct-signatures verdict without exposi
   }
 });
 
+test('CI failure evidence distinguishes failed socket reuse from failed deduplication', () => {
+  const marker = 'PRIVATE_SOCKET_ADDRESS';
+  for (const [sameSocketReused, freshSocketUsed] of [[false, true], [true, false]]) {
+    const report = { scenario: 'keep_alive_connection_isolation', passed: false,
+      httpStatuses: [200, 200, 200, 200], observedCounts: [2, 3, 3, 3],
+      sameSocketReused, freshSocketUsed, socket: { remoteAddress: marker } };
+    const { scenario, passed, socket, ...expected } = report;
+    assert.deepEqual(evidenceFor(report), expected);
+    const result = { success: false, scenarios: [report] };
+    const junit = toJunit(result);
+    const sarif = toSarif(result).runs[0].results[0].message.text;
+    for (const [field, value] of Object.entries({ sameSocketReused, freshSocketUsed })) {
+      assert.ok(junit.includes(`&quot;${field}&quot;:${value}`), field);
+      assert.ok(sarif.includes(`"${field}":${value}`), field);
+    }
+    assert.ok(!junit.includes(marker));
+    assert.ok(!sarif.includes(marker));
+  }
+  for (const invalid of [0, 1, 'true', null, { socket: marker }]) {
+    assert.deepEqual(evidenceFor({ sameSocketReused: invalid, freshSocketUsed: invalid }), {});
+  }
+});
+
 test('CI failure evidence preserves recovery outcomes and retry checkpoints', () => {
   const marker = 'PRIVATE_RECEIVER_INSTANCE';
   const report = { scenario: 'client_timeout_before_commit', passed: false,
