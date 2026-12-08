@@ -37,7 +37,7 @@ export function safeScenario(value) {
 const evidenceFields = [
   'httpStatus', 'httpStatuses',
   'firstAttemptOutcome', 'retryHttpStatus', 'retryHttpStatuses', 'replayHttpStatus',
-  'retryAfterZero', 'allowPost', 'distinctSignatures',
+  'retryAfterZero', 'allowPost', 'distinctSignatures', 'sameSocketReused', 'freshSocketUsed',
   'observedProcessedCount', 'observedCounts', 'expectedProcessedCount',
   'observedCountAfterLostAck', 'observedCountAfterTimeout', 'observedCountAfterRetry',
   'observedResourceState', 'expectedResourceState',
@@ -46,7 +46,9 @@ const evidenceFields = [
   'observedResourceVersions', 'expectedResourceVersions',
 ];
 const syntheticStates = new Set(['missing', 'created', 'activated']);
-const booleanFields = new Set(['retryAfterZero', 'allowPost', 'distinctSignatures']);
+const booleanFields = new Set([
+  'retryAfterZero', 'allowPost', 'distinctSignatures', 'sameSocketReused', 'freshSocketUsed',
+]);
 const httpStatusFields = new Set([
   'httpStatus', 'httpStatuses', 'retryHttpStatus', 'retryHttpStatuses', 'replayHttpStatus',
 ]);
