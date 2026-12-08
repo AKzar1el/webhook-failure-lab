@@ -116,3 +116,13 @@ test('loopback URL validation rejects dot segments that rewrite the target path'
     assert.equal(requireLoopbackUrl(url), url);
   }
 });
+
+test('loopback URL validation rejects unpaired surrogates without rejecting Unicode', () => {
+  const base = 'http://127.0.0.1:3123';
+  for (const suffix of ['/web\ud800hook', '/state?q=\udc00', '/\udc00\ud800']) {
+    assert.throws(() => requireLoopbackUrl(base + suffix), /well-formed Unicode/);
+  }
+  assert.equal(requireLoopbackUrl(base + '/\ud83d\ude80?q=caf\u00e9'),
+    base + '/%F0%9F%9A%80?q=caf%C3%A9');
+  assert.equal(requireLoopbackUrl(base + '/%EF%BF%BD'), base + '/%EF%BF%BD');
+});
