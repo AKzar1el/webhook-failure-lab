@@ -35,6 +35,17 @@ test('verification skips impossible signature lengths before converting to bytes
   assert.equal(converted.includes(oversized), false);
   assert.equal(converted.includes(short), false);
 });
+test('signature lists recognize only ASCII space and horizontal tab separators', () => {
+  const valid = sign(sample);
+  const check = (signature) => verify({ ...sample, signature, now: sample.timestamp });
+  for (const separator of [' ', '\t', ' \t ']) {
+    assert.equal(check(`v2,ignored${separator}${valid}`), true);
+  }
+  for (const separator of ['\u00a0', '\u2003', '\u2028', '\n', '\r', '\v', '\f']) {
+    assert.equal(check(`v2,ignored${separator}${valid}`), false, JSON.stringify(separator));
+    assert.equal(check(`${separator}${valid}${separator}`), false, JSON.stringify(separator));
+  }
+});
 test('tampered payload is rejected', () => {
   const signature = sign(sample);
   assert.equal(verify({ ...sample, body: '{"x":2}', signature, now: sample.timestamp }), false);

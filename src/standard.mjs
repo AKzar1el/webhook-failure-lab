@@ -58,9 +58,10 @@ export function verify({ secret, id, timestamp, body, signature, now = Math.floo
   }
   const trusted = Buffer.from(expected, 'utf8');
   // A Standard Webhooks header can carry multiple space-separated v1 signatures
-  // during signing-key rotation. Scan lazily and skip impossible lengths before
-  // allocating bytes; the subsequent byte-length check still rejects Unicode.
-  for (const [candidate] of signature.matchAll(/\S+/g)) {
+  // during signing-key rotation. Only HTTP space and horizontal tab delimit
+  // candidates; Unicode whitespace must not turn a malformed token into a match.
+  // Scan lazily and skip impossible lengths before allocating bytes.
+  for (const [candidate] of signature.matchAll(/[^ \t]+/g)) {
     if (candidate.length !== expected.length) continue;
     const actual = Buffer.from(candidate, 'utf8');
     if (actual.length === trusted.length && timingSafeEqual(actual, trusted)) return true;
