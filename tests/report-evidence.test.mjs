@@ -136,6 +136,33 @@ test('CI failure evidence preserves recovery outcomes and retry checkpoints', ()
   assert.ok(!sarif.includes(marker));
 });
 
+test('CI failure evidence preserves gzip fixture preconditions without exporting wire bodies', () => {
+  const marker = 'PRIVATE_GZIP_WIRE_BODY';
+  const fixtures = [
+    { scenario: 'oversized_gzip_retry', compressedBodyBelowLimit: false, inflatedBodyExceedsLimit: true },
+    { scenario: 'oversized_gzip_retry', compressedBodyBelowLimit: true, inflatedBodyExceedsLimit: false },
+    { scenario: 'malformed_gzip_retry', corruptWireBodiesBelowLimit: false },
+    { scenario: 'malformed_gzip_retry', corruptWireBodiesBelowLimit: true },
+  ];
+  for (const { scenario, ...flags } of fixtures) {
+    const report = { scenario, passed: false, ...flags, wireBody: marker };
+    assert.deepEqual(evidenceFor(report), flags);
+    const result = { success: false, scenarios: [report] };
+    const junit = toJunit(result);
+    const sarif = toSarif(result).runs[0].results[0].message.text;
+    for (const [field, value] of Object.entries(flags)) {
+      assert.ok(junit.includes(`&quot;${field}&quot;:${value}`), field);
+      assert.ok(sarif.includes(`"${field}":${value}`), field);
+    }
+    assert.ok(!junit.includes(marker));
+    assert.ok(!sarif.includes(marker));
+  }
+  for (const value of [0, 1, 'true', null, { wireBody: marker }]) {
+    assert.deepEqual(evidenceFor({ compressedBodyBelowLimit: value,
+      inflatedBodyExceedsLimit: value, corruptWireBodiesBelowLimit: value }), {});
+  }
+});
+
 test('recovery evidence accepts only canonical outcomes and bounded typed observations', () => {
   for (const firstAttemptOutcome of ['transport_error', 'client_timeout', 'http_100', 'http_599']) {
     assert.deepEqual(evidenceFor({ firstAttemptOutcome }), { firstAttemptOutcome });
