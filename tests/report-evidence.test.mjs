@@ -131,7 +131,7 @@ test('CI failure evidence preserves recovery outcomes and retry checkpoints', ()
   const marker = 'PRIVATE_RECEIVER_INSTANCE';
   const report = { scenario: 'client_timeout_before_commit', passed: false,
     firstAttemptOutcome: 'client_timeout', retryHttpStatus: 200,
-    replayHttpStatus: 200, observedCountAfterTimeout: 1,
+    replayHttpStatus: 200, observedCountAfterTimeout: 1, expectedCountAfterTimeout: 1,
     observedCountAfterRetry: 1, observedProcessedCount: 1,
     expectedProcessedCount: 2, receiverInstanceIds: [marker] };
   const { scenario, passed, receiverInstanceIds, ...expected } = report;
@@ -146,6 +146,15 @@ test('CI failure evidence preserves recovery outcomes and retry checkpoints', ()
   }
   assert.ok(!junit.includes(marker));
   assert.ok(!sarif.includes(marker));
+});
+
+test('CI evidence retains only nonnegative safe integer timeout expectations', () => {
+  for (const value of [0, 1, Number.MAX_SAFE_INTEGER]) {
+    assert.deepEqual(evidenceFor({ expectedCountAfterTimeout: value }), { expectedCountAfterTimeout: value });
+  }
+  for (const value of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1, true, '1', null, { private: 'PRIVATE' }]) {
+    assert.deepEqual(evidenceFor({ expectedCountAfterTimeout: value }), {});
+  }
 });
 
 test('CI failure evidence preserves receiver instance change without exporting identifiers', () => {

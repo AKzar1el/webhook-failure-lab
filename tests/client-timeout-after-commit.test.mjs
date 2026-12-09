@@ -22,6 +22,7 @@ test('client timeout after a signed commit permits an idempotent retry', async (
     assert.equal(report.scenario, 'client_timeout_after_commit');
     assert.equal(report.firstAttemptOutcome, 'client_timeout');
     assert.equal(report.observedCountAfterTimeout, 2);
+    assert.equal(report.expectedCountAfterTimeout, 2);
     assert.equal(report.retryHttpStatus, 200);
     assert.equal(report.observedProcessedCount, 2);
     assert.equal(report.expectedProcessedCount, 2);
@@ -37,6 +38,7 @@ test('detects a broken local receiver that commits before timeout but forgets th
     assert.equal(report.scenario, 'client_timeout_after_commit');
     assert.equal(report.firstAttemptOutcome, 'client_timeout');
     assert.equal(report.observedCountAfterTimeout, 2);
+    assert.equal(report.expectedCountAfterTimeout, 2);
     assert.equal(report.observedProcessedCount, 3);
     assert.equal(report.expectedProcessedCount, 2);
     assert.equal(report.passed, false);

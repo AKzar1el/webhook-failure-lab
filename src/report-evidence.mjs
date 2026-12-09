@@ -42,7 +42,7 @@ const evidenceFields = [
   'compressedBodyBelowLimit', 'inflatedBodyExceedsLimit', 'corruptWireBodiesBelowLimit',
   'observedProcessedCount', 'observedCounts', 'expectedCounts', 'expectedProcessedCount',
   'observedCountAfterFailure', 'expectedCountAfterFailure',
-  'observedCountAfterLostAck', 'observedCountAfterTimeout', 'observedCountAfterRetry',
+  'observedCountAfterLostAck', 'observedCountAfterTimeout', 'expectedCountAfterTimeout', 'observedCountAfterRetry',
   'observedResourceState', 'expectedResourceState',
   'observedResourceStates', 'expectedResourceStates',
   'observedResourceVersion', 'expectedResourceVersion',

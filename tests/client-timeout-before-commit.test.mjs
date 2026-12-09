@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { runLab } from '../src/run.mjs';
 import { startMock } from '../src/mock.mjs';
+import { toJunit } from '../src/junit.mjs';
+import { toSarif } from '../src/sarif.mjs';
 
 const secret = 'whsec_' + randomBytes(32).toString('base64');
 
@@ -23,6 +25,7 @@ test('client timeout before commit leaves the signed ID retryable and dedupes re
     assert.equal(report.scenario, 'client_timeout_before_commit');
     assert.equal(report.firstAttemptOutcome, 'client_timeout');
     assert.equal(report.observedCountAfterTimeout, 1);
+    assert.equal(report.expectedCountAfterTimeout, 1);
     assert.equal(report.retryHttpStatus, 200);
     assert.equal(report.observedCountAfterRetry, 2);
     assert.equal(report.replayHttpStatus, 200);
@@ -54,7 +57,12 @@ test('detects a receiver that commits during the declared precommit timeout', as
     assert.equal(result.success, false);
     assert.equal(report.firstAttemptOutcome, 'client_timeout');
     assert.equal(report.observedCountAfterTimeout, 2);
+    assert.equal(report.expectedCountAfterTimeout, 1);
     assert.equal(report.passed, false);
+    assert.match(toJunit(result), /&quot;expectedCountAfterTimeout&quot;:1/);
+    const findings = toSarif(result).runs[0].results;
+    assert.equal(findings.length, 1);
+    assert.match(findings[0].message.text, /"expectedCountAfterTimeout":1/);
   });
 });
 
@@ -90,6 +98,7 @@ test('precommit and postcommit timeouts use independent event IDs', async () => 
     assert.equal(result.scenarios.at(-2).scenario, 'client_timeout_after_commit');
     assert.equal(result.scenarios.at(-1).scenario, 'client_timeout_before_commit');
     assert.equal(result.scenarios.at(-1).observedCountAfterTimeout, 2);
+    assert.equal(result.scenarios.at(-1).expectedCountAfterTimeout, 2);
     assert.equal(result.scenarios.at(-1).observedProcessedCount, 3);
   });
 });
