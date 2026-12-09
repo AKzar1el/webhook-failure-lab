@@ -423,6 +423,10 @@ test('out-of-order test detects a receiver that applies activation before creati
     assert.equal(order.passed, false);
     assert.equal(order.observedResourceStates[0], 'activated');
     assert.equal(order.observedCounts[0], 2);
+    assert.deepEqual(order.expectedCounts, [1, 2, 3]);
+    assert.deepEqual(order.expectedResourceStates, ['missing', 'created', 'activated']);
+    assert.ok(toJunit(result).includes('&quot;expectedResourceStates&quot;:[&quot;missing&quot;,&quot;created&quot;,&quot;activated&quot;]'));
+    assert.ok(toSarif(result).runs[0].results[0].message.text.includes('"expectedCounts":[1,2,3]'));
   });
 });
 
@@ -1991,6 +1995,10 @@ test('delayed creation replay detects a duplicate that regresses an activated re
     assert.deepEqual(probe.httpStatuses, [200, 200, 200]);
     assert.deepEqual(probe.observedCounts, [2, 3, 4]);
     assert.deepEqual(probe.observedResourceStates, ['created', 'activated', 'created']);
+    assert.deepEqual(probe.expectedCounts, [2, 3, 3]);
+    assert.deepEqual(probe.expectedResourceStates, ['created', 'activated', 'activated']);
+    assert.ok(toJunit(result).includes('&quot;expectedCounts&quot;:[2,3,3]'));
+    assert.ok(toSarif(result).runs[0].results[0].message.text.includes('"expectedResourceStates":["created","activated","activated"]'));
   });
 });
 
@@ -2045,6 +2053,8 @@ test('delayed creation replay composes with out-of-order and committed HTTP 503 
     assert.equal(probe.scenario, 'delayed_creation_replay_after_activation');
     assert.deepEqual(probe.observedCounts, [5, 6, 6]);
     assert.deepEqual(probe.observedResourceStates, ['created', 'activated', 'activated']);
+    assert.deepEqual(probe.expectedCounts, [5, 6, 6]);
+    assert.deepEqual(probe.expectedResourceStates, ['created', 'activated', 'activated']);
   });
 });
 
