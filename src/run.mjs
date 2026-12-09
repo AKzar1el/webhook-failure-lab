@@ -2375,7 +2375,7 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
         ? options.rejectionStatuses.includes(status) && status !== 409
         : status === options.successStatus) &&
         observedCounts.every((count, index) => count === expectedCounts[index]),
-      httpStatuses, observedCounts, expectedProcessedCount: expectedCount + 2 });
+      httpStatuses, observedCounts, expectedCounts, expectedProcessedCount: expectedCount + 2 });
     expectedCount += 2;
   }
 
@@ -2409,7 +2409,7 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     reports.push({ scenario: 'distinct_events_same_resource',
       passed: httpStatuses.every((status) => status === options.successStatus) &&
         observedCounts.every((count, index) => count === expectedCounts[index]),
-      httpStatuses, observedCounts, expectedProcessedCount: expectedCount + 2 });
+      httpStatuses, observedCounts, expectedCounts, expectedProcessedCount: expectedCount + 2 });
     expectedCount += 2;
   }
 
@@ -2441,7 +2441,7 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     reports.push({ scenario: 'distinct_ids_identical_signed_body',
       passed: httpStatuses.every((status) => status === options.successStatus) &&
         observedCounts.every((count, index) => count === expectedCounts[index]),
-      httpStatuses, observedCounts, expectedProcessedCount: expectedCount + 2 });
+      httpStatuses, observedCounts, expectedCounts, expectedProcessedCount: expectedCount + 2 });
     expectedCount += 2;
   }
 
@@ -2472,7 +2472,7 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     reports.push({ scenario: 'case_sensitive_event_ids',
       passed: httpStatuses.every((status) => status === options.successStatus) &&
         observedCounts.every((count, index) => count === expectedCounts[index]),
-      httpStatuses, observedCounts, expectedProcessedCount: expectedCount + 2 });
+      httpStatuses, observedCounts, expectedCounts, expectedProcessedCount: expectedCount + 2 });
     expectedCount += 2;
   }
 
@@ -2505,7 +2505,7 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     reports.push({ scenario: 'prototype_property_event_ids',
       passed: httpStatuses.every((status) => status === options.successStatus) &&
         observedCounts.every((count, index) => count === expectedCounts[index]),
-      httpStatuses, observedCounts, expectedProcessedCount: expectedCount + 2 });
+      httpStatuses, observedCounts, expectedCounts, expectedProcessedCount: expectedCount + 2 });
     expectedCount += 2;
   }
 
@@ -2950,7 +2950,7 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
       passed: responses.sameSocketReused && responses.freshSocketUsed &&
         responses.httpStatuses.every((status) => status === options.successStatus) &&
         responses.observedCounts.every((count, index) => count === expectedCounts[index]),
-      ...responses, expectedProcessedCount: expectedCount + 2 });
+      ...responses, expectedCounts, expectedProcessedCount: expectedCount + 2 });
     expectedCount += 2;
   }
 

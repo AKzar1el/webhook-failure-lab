@@ -30,6 +30,7 @@ test('authenticates __proto__ and constructor as independent IDs and dedupes sig
     assert.equal(report.passed, true);
     assert.deepEqual(report.httpStatuses, [200, 200, 200, 200]);
     assert.deepEqual(report.observedCounts, [2, 3, 3, 3]);
+    assert.deepEqual(report.expectedCounts, [2, 3, 3, 3]);
     assert.equal(report.expectedProcessedCount, 3);
   });
 });

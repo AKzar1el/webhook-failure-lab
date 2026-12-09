@@ -39,7 +39,7 @@ const evidenceFields = [
   'firstAttemptOutcome', 'retryHttpStatus', 'retryHttpStatuses', 'replayHttpStatus',
   'retryAfterZero', 'allowPost', 'distinctSignatures', 'sameSocketReused', 'freshSocketUsed',
   'compressedBodyBelowLimit', 'inflatedBodyExceedsLimit', 'corruptWireBodiesBelowLimit',
-  'observedProcessedCount', 'observedCounts', 'expectedProcessedCount',
+  'observedProcessedCount', 'observedCounts', 'expectedCounts', 'expectedProcessedCount',
   'observedCountAfterFailure', 'expectedCountAfterFailure',
   'observedCountAfterLostAck', 'observedCountAfterTimeout', 'observedCountAfterRetry',
   'observedResourceState', 'expectedResourceState',
@@ -61,7 +61,7 @@ const stateFields = new Set([
   'observedResourceStates', 'expectedResourceStates',
 ]);
 const listFields = new Set([
-  'httpStatuses', 'retryHttpStatuses', 'observedCounts',
+  'httpStatuses', 'retryHttpStatuses', 'observedCounts', 'expectedCounts',
   'observedResourceStates', 'expectedResourceStates',
   'observedResourceVersions', 'expectedResourceVersions',
 ]);

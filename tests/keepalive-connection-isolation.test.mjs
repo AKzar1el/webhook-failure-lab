@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { runLab } from '../src/run.mjs';
 import { startMock } from '../src/mock.mjs';
+import { toJunit } from '../src/junit.mjs';
+import { toSarif } from '../src/sarif.mjs';
 
 const secret = 'whsec_' + randomBytes(32).toString('base64');
 const execFileAsync = promisify(execFile);
@@ -27,6 +29,7 @@ test('two signed IDs share one keep-alive socket; replay on a fresh socket stays
     assert.equal(probe.scenario, 'keep_alive_connection_isolation');
     assert.deepEqual(probe.httpStatuses, [200, 200, 200, 200]);
     assert.deepEqual(probe.observedCounts, [2, 3, 3, 3]);
+    assert.deepEqual(probe.expectedCounts, [2, 3, 3, 3]);
     assert.equal(probe.sameSocketReused, true);
     assert.equal(probe.freshSocketUsed, true);
   });
@@ -39,6 +42,11 @@ test('detects receiver coalescing distinct signed requests on one keep-alive soc
     assert.equal(probe.passed, false);
     assert.equal(result.success, false);
     assert.deepEqual(probe.observedCounts, [2, 2, 2, 3]);
+    assert.deepEqual(probe.expectedCounts, [2, 3, 3, 3]);
+    assert.match(toJunit(result), /&quot;expectedCounts&quot;:\[2,3,3,3\]/);
+    const finding = toSarif(result).runs[0].results.find(({ ruleId }) =>
+      ruleId === 'WFL_KEEP_ALIVE_CONNECTION_ISOLATION');
+    assert.match(finding.message.text, /"expectedCounts":\[2,3,3,3\]/);
   });
 });
 
@@ -86,6 +94,7 @@ test('keep-alive connection isolation composes with HTTP method correction', asy
     assert.deepEqual(result.scenarios.slice(-2).map((s) => s.scenario),
       ['wrong_http_method_retry', 'keep_alive_connection_isolation']);
     assert.deepEqual(result.scenarios.at(-1).observedCounts, [3, 4, 4, 4]);
+    assert.deepEqual(result.scenarios.at(-1).expectedCounts, [3, 4, 4, 4]);
   });
 });
 

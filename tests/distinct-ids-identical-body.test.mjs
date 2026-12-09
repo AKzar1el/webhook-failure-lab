@@ -27,7 +27,7 @@ test('distinct authenticated event IDs with byte-identical bodies each commit on
     assert.equal(result.scenarios.length, 5);
     assert.deepEqual(reportOf(result), {
       scenario, passed: true, httpStatuses: [200, 200, 200, 200],
-      observedCounts: [2, 3, 3, 3], expectedProcessedCount: 3,
+      observedCounts: [2, 3, 3, 3], expectedCounts: [2, 3, 3, 3], expectedProcessedCount: 3,
     });
   });
 });
@@ -78,6 +78,7 @@ test('identical-body and same-resource options compose using independent IDs and
       distinctEventsSameResource: true, distinctIdsIdenticalBody: true }, { secret });
     assert.equal(result.success, true);
     assert.deepEqual(reportOf(result).observedCounts, [4, 5, 5, 5]);
+    assert.deepEqual(reportOf(result).expectedCounts, [4, 5, 5, 5]);
     assert.equal(reportOf(result).expectedProcessedCount, 5);
   });
 });
