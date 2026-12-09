@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { runLab } from '../src/run.mjs';
 import { startMock } from '../src/mock.mjs';
+import { toJunit } from '../src/junit.mjs';
+import { toSarif } from '../src/sarif.mjs';
 
 const execFileAsync = promisify(execFile);
 const secret = `whsec_${randomBytes(32).toString('base64')}`;
@@ -654,6 +656,7 @@ test('abrupt post-persist crash recovers a signed event without another observed
     assert.equal(crash.scenario, 'crash_after_persist_before_ack');
     assert.equal(crash.firstAttemptOutcome, 'transport_error');
     assert.deepEqual(crash.observedCounts, [1, 2, 2]);
+    assert.deepEqual(crash.expectedCounts, [1, 2, 2]);
     assert.equal(crash.retryHttpStatus, 200);
     assert.notEqual(crash.receiverInstanceIds[0], crash.receiverInstanceIds[1]);
     assert.equal(crash.receiverInstanceChanged, true);
@@ -672,6 +675,7 @@ test('postpersist parallel retries preserve one committed effect after a real re
     assert.deepEqual(crash.retryHttpStatuses, [200, 200, 200, 200]);
     assert.equal(crash.replayHttpStatus, 200);
     assert.deepEqual(crash.observedCounts, [1, 2, 2, 2]);
+    assert.deepEqual(crash.expectedCounts, [1, 2, 2, 2]);
     assert.notEqual(crash.receiverInstanceIds[0], crash.receiverInstanceIds[1]);
   });
 });
@@ -687,6 +691,9 @@ test('postpersist parallel retries detect a lost durable dedupe record and recov
       assert.equal(crash.observedCounts[1], 2);
       assert.ok(crash.observedCounts[2] > 2);
       assert.equal(crash.passed, false);
+      assert.deepEqual(crash.expectedCounts, [1, 2, 2, 2]);
+      assert.match(toJunit(result), /&quot;expectedCounts&quot;:\[1,2,2,2\]/);
+      assert.match(toSarif(result).runs[0].results[0].message.text, /"expectedCounts":\[1,2,2,2\]/);
     });
 });
 
@@ -774,6 +781,7 @@ test('precommit crash leaves no reserved ID and corrected retry commits exactly 
     assert.equal(crash.retryHttpStatus, 200);
     assert.equal(crash.replayHttpStatus, 200);
     assert.deepEqual(crash.observedCounts, [1, 1, 2, 2]);
+    assert.deepEqual(crash.expectedCounts, [1, 1, 2, 2]);
     assert.notEqual(crash.receiverInstanceIds[0], crash.receiverInstanceIds[1]);
     assert.equal(crash.receiverInstanceChanged, true);
     assert.equal(crash.expectedProcessedCount, 2);
@@ -790,6 +798,7 @@ test('parallel recovered retries after a real precommit crash commit exactly onc
     assert.equal(crash.firstAttemptOutcome, 'transport_error');
     assert.deepEqual(crash.retryHttpStatuses, [200, 200, 200, 200]);
     assert.deepEqual(crash.observedCounts, [1, 1, 2, 2]);
+    assert.deepEqual(crash.expectedCounts, [1, 1, 2, 2]);
     assert.equal(crash.replayHttpStatus, 200);
     assert.notEqual(crash.receiverInstanceIds[0], crash.receiverInstanceIds[1]);
   });
@@ -805,6 +814,9 @@ test('parallel recovery catches a check-before-write deduplication race in a res
       assert.equal(crash.scenario, 'crash_before_commit_parallel_retries');
       assert.ok(crash.observedCounts[2] > crash.expectedProcessedCount);
       assert.equal(crash.passed, false);
+      assert.deepEqual(crash.expectedCounts, [1, 1, 2, 2]);
+      assert.match(toJunit(result), /&quot;expectedCounts&quot;:\[1,1,2,2\]/);
+      assert.match(toSarif(result).runs[0].results[0].message.text, /"expectedCounts":\[1,1,2,2\]/);
     });
 });
 
