@@ -2831,14 +2831,17 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     await new Promise((resolve) => setTimeout(resolve, options.asyncAckWaitMs));
     const afterSettlement = await observe();
     const replay = await send();
+    // A replay can acknowledge immediately but enqueue a second delayed effect.
+    await new Promise((resolve) => setTimeout(resolve, options.asyncAckWaitMs));
     const afterReplay = await observe();
     const expectedProcessedCount = expectedCount + 1;
     const httpStatuses = [first.status, duplicate.status, replay.status];
     const observedCounts = [afterSettlement, afterReplay];
+    const expectedCounts = [expectedProcessedCount, expectedProcessedCount];
     reports.push({ scenario: 'async_ack_dedupe',
       passed: httpStatuses.every((status) => status === 202) &&
-        observedCounts.every((count) => count === expectedProcessedCount),
-      httpStatuses, observedCounts, expectedProcessedCount });
+        observedCounts.every((count, index) => count === expectedCounts[index]),
+      httpStatuses, observedCounts, expectedCounts, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
 
