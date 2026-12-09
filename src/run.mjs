@@ -2866,13 +2866,12 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const expectedProcessedCount = expectedCount + 1;
     const httpStatuses = [retry.status, replay.status];
     const observedCounts = [afterAbort, afterRetry, afterReplay];
+    const expectedCounts = [expectedCount, expectedProcessedCount, expectedProcessedCount];
     reports.push({ scenario: 'partial_body_upload_abort_retry',
       passed: firstAttemptOutcome === 'transport_error' &&
         httpStatuses.every((status) => status === options.successStatus) &&
-        observedCounts[0] === expectedCount &&
-        observedCounts[1] === expectedProcessedCount &&
-        observedCounts[2] === expectedProcessedCount,
-      firstAttemptOutcome, httpStatuses, observedCounts, expectedProcessedCount });
+        observedCounts.every((count, index) => count === expectedCounts[index]),
+      firstAttemptOutcome, httpStatuses, observedCounts, expectedCounts, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
 
@@ -2900,13 +2899,12 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const expectedProcessedCount = expectedCount + 1;
     const httpStatuses = [retry.status, replay.status];
     const observedCounts = [afterAbort, afterRetry, afterReplay];
+    const expectedCounts = [expectedCount, expectedProcessedCount, expectedProcessedCount];
     reports.push({ scenario: 'aborted_chunked_upload_retry',
       passed: firstAttemptOutcome === 'transport_error' &&
         httpStatuses.every((status) => status === options.successStatus) &&
-        observedCounts[0] === expectedCount &&
-        observedCounts[1] === expectedProcessedCount &&
-        observedCounts[2] === expectedProcessedCount,
-      firstAttemptOutcome, httpStatuses, observedCounts, expectedProcessedCount });
+        observedCounts.every((count, index) => count === expectedCounts[index]),
+      firstAttemptOutcome, httpStatuses, observedCounts, expectedCounts, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
 
