@@ -1881,6 +1881,7 @@ test('opt-in committed HTTP 503 retry preserves one effect across identical sign
     assert.equal(probe.passed, true);
     assert.deepEqual(probe.httpStatuses, [503, 200]);
     assert.deepEqual(probe.observedCounts, [2, 2]);
+    assert.deepEqual(probe.expectedCounts, [2, 2]);
     assert.equal(probe.expectedProcessedCount, 2);
   });
 });
@@ -1894,6 +1895,9 @@ test('committed HTTP 503 retry detects a lost idempotency record after first com
     assert.equal(probe.passed, false);
     assert.deepEqual(probe.httpStatuses, [503, 200]);
     assert.deepEqual(probe.observedCounts, [2, 3]);
+    assert.deepEqual(probe.expectedCounts, [2, 2]);
+    assert.match(toJunit(result), /&quot;expectedCounts&quot;:\[2,2\]/);
+    assert.match(toSarif(result).runs[0].results[0].message.text, /"expectedCounts":\[2,2\]/);
   });
 });
 
@@ -1905,6 +1909,7 @@ test('committed HTTP 503 retry detects a receiver that failed before committing'
     assert.equal(probe.passed, false);
     assert.deepEqual(probe.httpStatuses, [503, 200]);
     assert.deepEqual(probe.observedCounts, [1, 2]);
+    assert.deepEqual(probe.expectedCounts, [2, 2]);
   });
 });
 
@@ -1938,6 +1943,7 @@ test('committed HTTP 503 retry composes with rejected-before-processing and lost
     const probe = result.scenarios.at(-1);
     assert.equal(probe.scenario, 'retry_after_committed_503');
     assert.deepEqual(probe.observedCounts, [4, 4]);
+    assert.deepEqual(probe.expectedCounts, [4, 4]);
   });
 });
 

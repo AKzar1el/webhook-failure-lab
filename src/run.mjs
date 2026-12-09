@@ -2008,6 +2008,7 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
       passed: first.status === 503 && firstCount === expectedProcessedCount &&
         retry.status === options.successStatus && retryCount === expectedProcessedCount,
       httpStatuses: [first.status, retry.status], observedCounts: [firstCount, retryCount],
+      expectedCounts: [expectedProcessedCount, expectedProcessedCount],
       expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
