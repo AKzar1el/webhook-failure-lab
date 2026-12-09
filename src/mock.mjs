@@ -77,7 +77,8 @@ export async function startMock({ secret, previousSecret, retiredSecret, tenantB
   unsafeCacheInvalidUtf8 = false, unsafeCommitInvalidUtf8BeforeReject = false,
   unsafeCoalesceDistinctEvents = false, unsafeRejectConcurrentDistinct = false,
   unsafeMarkFailedRetrySeen = false, supportLostAckFault = true,
-  unsafeForgetLostAckDedupe = false, supportOrderTransitions = true,
+  unsafeForgetLostAckDedupe = false, unsafeHoldLostAckUntilClientTimeout = false,
+  supportOrderTransitions = true,
   supportTimeoutFault = true, unsafeForgetTimeoutDedupe = false,
   supportPrecommitTimeoutFault = true, unsafeReservePrecommitTimeoutDedupe = false,
   unsafeCommitBeforePrecommitTimeout = false,
@@ -958,6 +959,8 @@ export async function startMock({ secret, previousSecret, retiredSecret, tenantB
         // Broken fixture commits the effect but loses the corresponding dedupe record.
         if (!unsafeForgetLostAckDedupe) seen.add(id);
       }
+      // Broken fixture substitutes a client deadline for a receiver-side disconnect.
+      if (unsafeHoldLostAckUntilClientTimeout) return;
       res.destroy();
       return;
     }

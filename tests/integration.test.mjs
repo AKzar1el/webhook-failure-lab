@@ -358,6 +358,21 @@ test('lost-ack scenario refuses to pass when a receiver ignores the fault adapte
   });
 });
 
+test('lost-ack scenario rejects a client timeout instead of a dropped connection', async () => {
+  await withServer({ unsafeHoldLostAckUntilClientTimeout: true }, async (config) => {
+    const result = await runLab({ ...config, lostAckAfterCommit: true, timeoutMs: 800 }, { secret });
+    assert.ok(result.scenarios.slice(0, 4).every((report) => report.passed));
+    const lostAck = result.scenarios.at(-1);
+    assert.equal(lostAck.scenario, 'lost_ack_after_commit');
+    assert.equal(lostAck.observedCountAfterLostAck, 2);
+    assert.equal(lostAck.observedProcessedCount, 2);
+    assert.equal(lostAck.retryHttpStatus, 200);
+    assert.equal(lostAck.firstAttemptOutcome, 'client_timeout');
+    assert.equal(lostAck.passed, false);
+    assert.equal(result.success, false);
+  });
+});
+
 test('lost-ack option rejects nonboolean values before any local request', async () => {
   await withServer({}, async (config) => {
     for (const lostAckAfterCommit of [1, 0, 'true', null, [], {}]) {
