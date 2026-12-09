@@ -136,6 +136,29 @@ test('CI failure evidence preserves recovery outcomes and retry checkpoints', ()
   assert.ok(!sarif.includes(marker));
 });
 
+test('CI failure evidence preserves both transient failure checkpoint counts', () => {
+  const marker = 'PRIVATE_RETRY_PAYLOAD';
+  const report = { scenario: 'retry_after_transient_failure', passed: false,
+    httpStatuses: [503, 200], observedCountAfterFailure: 2,
+    expectedCountAfterFailure: 1, observedProcessedCount: 2,
+    expectedProcessedCount: 2, payload: marker };
+  const { scenario, passed, payload, ...expected } = report;
+  assert.deepEqual(evidenceFor(report), expected);
+  const result = { success: false, scenarios: [report] };
+  const junit = toJunit(result);
+  const sarif = toSarif(result).runs[0].results[0].message.text;
+  for (const field of ['observedCountAfterFailure', 'expectedCountAfterFailure']) {
+    assert.ok(junit.includes(`&quot;${field}&quot;:${report[field]}`), field);
+    assert.ok(sarif.includes(`"${field}":${report[field]}`), field);
+    for (const value of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1, true, '1', null, { payload: marker }]) {
+      assert.deepEqual(evidenceFor({ [field]: value }), {});
+    }
+    assert.deepEqual(evidenceFor({ [field]: 0 }), { [field]: 0 });
+  }
+  assert.ok(!junit.includes(marker));
+  assert.ok(!sarif.includes(marker));
+});
+
 test('CI failure evidence preserves gzip fixture preconditions without exporting wire bodies', () => {
   const marker = 'PRIVATE_GZIP_WIRE_BODY';
   const fixtures = [

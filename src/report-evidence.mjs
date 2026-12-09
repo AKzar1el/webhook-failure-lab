@@ -40,6 +40,7 @@ const evidenceFields = [
   'retryAfterZero', 'allowPost', 'distinctSignatures', 'sameSocketReused', 'freshSocketUsed',
   'compressedBodyBelowLimit', 'inflatedBodyExceedsLimit', 'corruptWireBodiesBelowLimit',
   'observedProcessedCount', 'observedCounts', 'expectedProcessedCount',
+  'observedCountAfterFailure', 'expectedCountAfterFailure',
   'observedCountAfterLostAck', 'observedCountAfterTimeout', 'observedCountAfterRetry',
   'observedResourceState', 'expectedResourceState',
   'observedResourceStates', 'expectedResourceStates',
