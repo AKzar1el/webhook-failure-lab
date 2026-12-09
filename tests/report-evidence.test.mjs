@@ -203,6 +203,28 @@ test('recovery evidence accepts only canonical outcomes and bounded typed observ
   assert.deepEqual(evidenceFor({ retryHttpStatuses: Array(17).fill(200) }), {});
 });
 
+test('CI failure evidence retains the bounded synthetic retention window', () => {
+  const marker = 'PRIVATE_RETENTION_CONFIG';
+  for (const retentionWindowSeconds of [2, 60, 240]) {
+    const report = { scenario: 'retention_boundary_stale_replay', passed: false,
+      retentionWindowSeconds, httpStatuses: [200, 200, 200],
+      observedCounts: [1, 1, 2], expectedProcessedCount: 1, config: marker };
+    const { scenario, passed, config, ...expected } = report;
+    assert.deepEqual(evidenceFor(report), expected);
+    const result = { success: false, scenarios: [report] };
+    const junit = toJunit(result);
+    const sarif = toSarif(result).runs[0].results[0].message.text;
+    assert.ok(junit.includes(`&quot;retentionWindowSeconds&quot;:${retentionWindowSeconds}`));
+    assert.ok(sarif.includes(`"retentionWindowSeconds":${retentionWindowSeconds}`));
+    assert.ok(!junit.includes(marker));
+    assert.ok(!sarif.includes(marker));
+  }
+  for (const retentionWindowSeconds of [0, 1, 241, -1, 2.5, '60', true, null, Infinity,
+    { config: marker }]) {
+    assert.deepEqual(evidenceFor({ retentionWindowSeconds }), {});
+  }
+});
+
 test('CI evidence omits negative counts and resource versions without hiding valid zeros', () => {
   const observations = {
     httpStatus: 200, retryAfterZero: false,
