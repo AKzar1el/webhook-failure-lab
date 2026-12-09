@@ -46,6 +46,7 @@ const evidenceFields = [
   'observedResourceStates', 'expectedResourceStates',
   'observedResourceVersion', 'expectedResourceVersion',
   'observedResourceVersions', 'expectedResourceVersions',
+  'retentionWindowSeconds',
 ];
 const syntheticStates = new Set(['missing', 'created', 'activated']);
 const booleanFields = new Set([
@@ -72,6 +73,8 @@ export function evidenceFor(report) {
       (value.length === 8 && /^http_[1-5][0-9]{2}$/.test(value)));
   const safeScalar = (field, value) => field === 'firstAttemptOutcome'
     ? safeOutcome(value)
+    : field === 'retentionWindowSeconds'
+    ? Number.isInteger(value) && value >= 2 && value <= 240
     : booleanFields.has(field)
     ? typeof value === 'boolean'
     : stateFields.has(field)
