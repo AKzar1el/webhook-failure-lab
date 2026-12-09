@@ -29,6 +29,7 @@ test('two differently signed event IDs for one resource each commit, and exact r
       scenario, passed: true,
       httpStatuses: [200, 200, 200, 200],
       observedCounts: [2, 3, 3, 3],
+      expectedCounts: [2, 3, 3, 3],
       expectedProcessedCount: 3,
     });
   });

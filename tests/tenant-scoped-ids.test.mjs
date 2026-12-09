@@ -27,6 +27,7 @@ test('two tenants independently process the same signed ID; wrong-tenant key rej
     assert.equal(result.scenarios.length, 5);
     assert.deepEqual(scenario(result).httpStatuses, [200, 200, 401, 200, 200]);
     assert.deepEqual(scenario(result).observedCounts, [2, 3, 3, 3, 3]);
+    assert.deepEqual(scenario(result).expectedCounts, [2, 3, 3, 3, 3]);
     assert.equal(scenario(result).expectedProcessedCount, 3);
   });
 });

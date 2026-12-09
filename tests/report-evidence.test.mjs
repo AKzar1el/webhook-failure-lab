@@ -14,6 +14,18 @@ test('dense bounded observations remain in evidence', () => {
   assert.deepEqual(evidenceFor(report), report);
 });
 
+test('CI evidence retains only dense bounded expected checkpoint counts', () => {
+  const expectedCounts = [0, 1, 2, 2];
+  expectedCounts.toJSON = () => 'PRIVATE_CHECKPOINT';
+  const evidence = evidenceFor({ expectedCounts });
+  assert.deepEqual(evidence, { expectedCounts: [0, 1, 2, 2] });
+  assert.notEqual(evidence.expectedCounts, expectedCounts);
+  for (const invalid of [[0, , 2], [0, -1], [1.5], [true], ['PRIVATE_CHECKPOINT'],
+    [Number.MAX_SAFE_INTEGER + 1], Array(17).fill(1), '1', null]) {
+    assert.deepEqual(evidenceFor({ expectedCounts: invalid }), {});
+  }
+});
+
 test('CI evidence excludes impossible HTTP statuses without losing valid observations', () => {
   const invalid = { httpStatus: -1, httpStatuses: [200, 999], observedProcessedCount: 2 };
   assert.deepEqual(evidenceFor(invalid), { observedProcessedCount: 2 });
