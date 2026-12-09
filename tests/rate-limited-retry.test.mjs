@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { runLab } from '../src/run.mjs';
 import { startMock } from '../src/mock.mjs';
 import { toSarif } from '../src/sarif.mjs';
+import { toJunit } from '../src/junit.mjs';
 
 const secret = 'whsec_' + randomBytes(32).toString('base64');
 
@@ -24,6 +25,7 @@ test('429 Retry-After: 0 leaves signed event retryable and exact replay idempote
     assert.deepEqual(report.httpStatuses, [429, 200, 200]);
     assert.equal(report.retryAfterZero, true);
     assert.deepEqual(report.observedCounts, [1, 2, 2]);
+    assert.deepEqual(report.expectedCounts, [1, 2, 2]);
     assert.equal(report.expectedProcessedCount, 2);
   });
 });
@@ -35,7 +37,12 @@ test('429 reservation poisons deduplication and is detected on same-ID retry', a
     assert.equal(result.success, false);
     assert.deepEqual(report.httpStatuses, [429, 200, 200]);
     assert.deepEqual(report.observedCounts, [1, 1, 1]);
+    assert.deepEqual(report.expectedCounts, [1, 2, 2]);
     assert.equal(report.passed, false);
+    const findings = toSarif(result).runs[0].results;
+    assert.equal(findings.length, 1);
+    assert.match(findings[0].message.text, /"expectedCounts":\[1,2,2\]/);
+    assert.match(toJunit(result), /&quot;expectedCounts&quot;:\[1,2,2\]/);
   });
 });
 
@@ -44,6 +51,7 @@ test('429 must not conceal an effect committed before throttling', async () => {
     const result = await runLab({ ...config, retryAfterRateLimit: true }, { secret });
     assert.equal(result.success, false);
     assert.deepEqual(result.scenarios.at(-1).observedCounts, [2, 2, 2]);
+    assert.deepEqual(result.scenarios.at(-1).expectedCounts, [1, 2, 2]);
   });
 });
 
@@ -90,5 +98,6 @@ test('rate-limit retry composes with precommit 503 using separate signed IDs', a
     const probe = result.scenarios.at(-1);
     assert.equal(probe.scenario, 'retry_after_rate_limit');
     assert.deepEqual(probe.observedCounts, [2, 3, 3]);
+    assert.deepEqual(probe.expectedCounts, [2, 3, 3]);
   });
 });

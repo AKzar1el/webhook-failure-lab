@@ -1825,14 +1825,13 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const expectedProcessedCount = expectedCount + 1;
     const httpStatuses = [throttled.status, retry.status, replay.status];
     const observedCounts = [afterThrottle, afterRetry, afterReplay];
+    const expectedCounts = [expectedCount, expectedProcessedCount, expectedProcessedCount];
     reports.push({ scenario: 'retry_after_rate_limit',
       passed: httpStatuses[0] === 429 && retryAfterZero &&
         httpStatuses[1] === options.successStatus &&
         httpStatuses[2] === options.successStatus &&
-        observedCounts[0] === expectedCount &&
-        observedCounts[1] === expectedProcessedCount &&
-        observedCounts[2] === expectedProcessedCount,
-      httpStatuses, retryAfterZero, observedCounts, expectedProcessedCount });
+        observedCounts.every((count, index) => count === expectedCounts[index]),
+      httpStatuses, retryAfterZero, observedCounts, expectedCounts, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
 
