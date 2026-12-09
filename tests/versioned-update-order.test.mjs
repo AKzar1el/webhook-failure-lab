@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { runLab } from '../src/run.mjs';
 import { startMock } from '../src/mock.mjs';
+import { toJunit } from '../src/junit.mjs';
+import { toSarif } from '../src/sarif.mjs';
 
 const execFileAsync = promisify(execFile);
 const secret = `whsec_${randomBytes(32).toString('base64')}`;
@@ -29,6 +31,8 @@ test('versioned updates reject a late older event without rolling back state', a
     assert.deepEqual(report.httpStatuses, [200, 200, 409]);
     assert.deepEqual(report.observedCounts, [2, 3, 3]);
     assert.deepEqual(report.observedResourceVersions, [1, 3, 3]);
+    assert.deepEqual(report.expectedCounts, [2, 3, 3]);
+    assert.deepEqual(report.expectedResourceVersions, [1, 3, 3]);
     assert.equal(report.expectedProcessedCount, 3);
   });
 });
@@ -81,6 +85,16 @@ test('versioned check detects reject-after-commit of a stale update', async () =
     assert.deepEqual(result.scenarios.at(-1).httpStatuses, [200, 200, 409]);
     assert.deepEqual(result.scenarios.at(-1).observedCounts, [2, 3, 4]);
     assert.deepEqual(result.scenarios.at(-1).observedResourceVersions, [1, 3, 2]);
+    const report = result.scenarios.at(-1);
+    assert.deepEqual(report.expectedCounts, [2, 3, 3]);
+    assert.deepEqual(report.expectedResourceVersions, [1, 3, 3]);
+    const findings = toSarif(result).runs[0].results;
+    assert.equal(findings.length, 1);
+    assert.match(findings[0].message.text, /"expectedCounts":\[2,3,3\]/);
+    assert.match(findings[0].message.text, /"expectedResourceVersions":\[1,3,3\]/);
+    const junit = toJunit(result);
+    assert.match(junit, /&quot;expectedCounts&quot;:\[2,3,3\]/);
+    assert.match(junit, /&quot;expectedResourceVersions&quot;:\[1,3,3\]/);
   });
 });
 

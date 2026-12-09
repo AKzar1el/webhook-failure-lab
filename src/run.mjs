@@ -1972,16 +1972,15 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const observedResourceVersions = [afterFirst.resourceVersion ?? null,
       afterNewest.resourceVersion ?? null, afterLate.resourceVersion ?? null];
     const expectedProcessedCount = expectedCount + 2;
+    const expectedCounts = [expectedCount + 1, expectedProcessedCount, expectedProcessedCount];
+    const expectedResourceVersions = [1, 3, 3];
     reports.push({ scenario: 'versioned_out_of_order_update',
       passed: httpStatuses[0] === options.successStatus &&
         httpStatuses[1] === options.successStatus && httpStatuses[2] === 409 &&
-        observedCounts[0] === expectedCount + 1 &&
-        observedCounts[1] === expectedProcessedCount &&
-        observedCounts[2] === expectedProcessedCount &&
-        observedResourceVersions[0] === 1 &&
-        observedResourceVersions[1] === 3 &&
-        observedResourceVersions[2] === 3,
-      httpStatuses, observedCounts, observedResourceVersions, expectedProcessedCount });
+        observedCounts.every((count, index) => count === expectedCounts[index]) &&
+        observedResourceVersions.every((version, index) => version === expectedResourceVersions[index]),
+      httpStatuses, observedCounts, expectedCounts, observedResourceVersions,
+      expectedResourceVersions, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
 
