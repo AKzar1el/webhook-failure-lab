@@ -579,6 +579,7 @@ test('opt-in restart proves dedupe state persists across a real receiver process
     assert.deepEqual(restart.httpStatuses, [200, 200]);
     assert.deepEqual(restart.observedCounts, [2, 2, 2]);
     assert.notEqual(restart.receiverInstanceIds[0], restart.receiverInstanceIds[1]);
+    assert.equal(restart.receiverInstanceChanged, true);
     assert.equal(restart.expectedProcessedCount, 2);
   });
 });
@@ -606,6 +607,7 @@ test('restart check rejects a no-op callback that never replaces the receiver in
     const restart = result.scenarios.at(-1);
     assert.deepEqual(restart.observedCounts, [2, 2, 2]);
     assert.equal(restart.receiverInstanceIds[0], restart.receiverInstanceIds[1]);
+    assert.equal(restart.receiverInstanceChanged, false);
     assert.equal(restart.passed, false);
   });
 });
@@ -639,6 +641,7 @@ test('abrupt post-persist crash recovers a signed event without another observed
     assert.deepEqual(crash.observedCounts, [1, 2, 2]);
     assert.equal(crash.retryHttpStatus, 200);
     assert.notEqual(crash.receiverInstanceIds[0], crash.receiverInstanceIds[1]);
+    assert.equal(crash.receiverInstanceChanged, true);
     assert.equal(crash.expectedProcessedCount, 2);
   });
 });
@@ -757,6 +760,7 @@ test('precommit crash leaves no reserved ID and corrected retry commits exactly 
     assert.equal(crash.replayHttpStatus, 200);
     assert.deepEqual(crash.observedCounts, [1, 1, 2, 2]);
     assert.notEqual(crash.receiverInstanceIds[0], crash.receiverInstanceIds[1]);
+    assert.equal(crash.receiverInstanceChanged, true);
     assert.equal(crash.expectedProcessedCount, 2);
   });
 });

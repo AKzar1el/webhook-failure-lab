@@ -2182,15 +2182,16 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const expectedProcessedCount = expectedCount + 1;
     const receiverInstanceIds = [afterCommit.receiverInstanceId ?? null,
       afterRestart.receiverInstanceId ?? null];
+    const receiverInstanceChanged = receiverInstanceIds.every((value) => typeof value === 'string' && value.length > 0) &&
+      receiverInstanceIds[0] !== receiverInstanceIds[1];
     const observedCounts = [afterCommit.processedCount, afterRestart.processedCount,
       afterRetry.processedCount];
     const httpStatuses = [first.status, retry.status];
     reports.push({ scenario: 'restart_preserves_idempotency',
       passed: httpStatuses.every((status) => status === options.successStatus) &&
         observedCounts.every((count) => count === expectedProcessedCount) &&
-        receiverInstanceIds.every((value) => typeof value === 'string' && value.length > 0) &&
-        receiverInstanceIds[0] !== receiverInstanceIds[1],
-      httpStatuses, observedCounts, receiverInstanceIds, expectedProcessedCount });
+        receiverInstanceChanged,
+      httpStatuses, observedCounts, receiverInstanceIds, receiverInstanceChanged, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
 
@@ -2238,6 +2239,8 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     if (afterReplay !== null) observedCounts.push(afterReplay.processedCount);
     const receiverInstanceIds = [beforeCrash.receiverInstanceId ?? null,
       afterRecovery.receiverInstanceId ?? null];
+    const receiverInstanceChanged = receiverInstanceIds.every((value) => typeof value === 'string' && value.length > 0) &&
+      receiverInstanceIds[0] !== receiverInstanceIds[1];
     const retryHttpStatuses = retries.map((response) => response.status);
     reports.push({ scenario: options.parallelCrashRecoveryRetries === undefined ?
       'crash_after_persist_before_ack' : 'crash_after_persist_parallel_retries',
@@ -2246,12 +2249,11 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
         (replay === null || replay.status === options.successStatus) &&
         observedCounts[0] === expectedCount &&
         observedCounts.slice(1).every((count) => count === expectedProcessedCount) &&
-        receiverInstanceIds.every((value) => typeof value === 'string' && value.length > 0) &&
-        receiverInstanceIds[0] !== receiverInstanceIds[1],
+        receiverInstanceChanged,
       firstAttemptOutcome, retryHttpStatus: retryHttpStatuses[0], retryHttpStatuses,
       ...(replay === null ? {} : { replayHttpStatus: replay.status }),
       observedCounts,
-      receiverInstanceIds, expectedProcessedCount });
+      receiverInstanceIds, receiverInstanceChanged, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
 
@@ -2293,6 +2295,8 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
       afterRetry.processedCount, afterReplay.processedCount];
     const receiverInstanceIds = [beforeCrash.receiverInstanceId ?? null,
       afterRecovery.receiverInstanceId ?? null];
+    const receiverInstanceChanged = receiverInstanceIds.every((value) => typeof value === 'string' && value.length > 0) &&
+      receiverInstanceIds[0] !== receiverInstanceIds[1];
     const retryHttpStatuses = retries.map((response) => response.status);
     reports.push({ scenario: options.parallelCrashRecoveryRetries === undefined ?
       'crash_before_commit_retry' : 'crash_before_commit_parallel_retries',
@@ -2302,11 +2306,10 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
         observedCounts[0] === expectedCount && observedCounts[1] === expectedCount &&
         observedCounts[2] === expectedProcessedCount &&
         observedCounts[3] === expectedProcessedCount &&
-        receiverInstanceIds.every((value) => typeof value === 'string' && value.length > 0) &&
-        receiverInstanceIds[0] !== receiverInstanceIds[1],
+        receiverInstanceChanged,
       firstAttemptOutcome, retryHttpStatus: retryHttpStatuses[0], retryHttpStatuses,
       replayHttpStatus: replay.status,
-      observedCounts, receiverInstanceIds, expectedProcessedCount });
+      observedCounts, receiverInstanceIds, receiverInstanceChanged, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
 
