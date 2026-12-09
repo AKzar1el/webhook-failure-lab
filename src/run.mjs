@@ -2238,7 +2238,11 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const expectedProcessedCount = expectedCount + 1;
     const observedCounts = [beforeCrash.processedCount, afterRecovery.processedCount,
       afterRetry.processedCount];
-    if (afterReplay !== null) observedCounts.push(afterReplay.processedCount);
+    const expectedCounts = [expectedCount, expectedProcessedCount, expectedProcessedCount];
+    if (afterReplay !== null) {
+      observedCounts.push(afterReplay.processedCount);
+      expectedCounts.push(expectedProcessedCount);
+    }
     const receiverInstanceIds = [beforeCrash.receiverInstanceId ?? null,
       afterRecovery.receiverInstanceId ?? null];
     const receiverInstanceChanged = receiverInstanceIds.every((value) => typeof value === 'string' && value.length > 0) &&
@@ -2249,12 +2253,11 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
       passed: firstAttemptOutcome === 'transport_error' &&
         retryHttpStatuses.every((status) => status === options.successStatus) &&
         (replay === null || replay.status === options.successStatus) &&
-        observedCounts[0] === expectedCount &&
-        observedCounts.slice(1).every((count) => count === expectedProcessedCount) &&
+        observedCounts.every((count, index) => count === expectedCounts[index]) &&
         receiverInstanceChanged,
       firstAttemptOutcome, retryHttpStatus: retryHttpStatuses[0], retryHttpStatuses,
       ...(replay === null ? {} : { replayHttpStatus: replay.status }),
-      observedCounts,
+      observedCounts, expectedCounts,
       receiverInstanceIds, receiverInstanceChanged, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
@@ -2295,6 +2298,7 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const expectedProcessedCount = expectedCount + 1;
     const observedCounts = [beforeCrash.processedCount, afterRecovery.processedCount,
       afterRetry.processedCount, afterReplay.processedCount];
+    const expectedCounts = [expectedCount, expectedCount, expectedProcessedCount, expectedProcessedCount];
     const receiverInstanceIds = [beforeCrash.receiverInstanceId ?? null,
       afterRecovery.receiverInstanceId ?? null];
     const receiverInstanceChanged = receiverInstanceIds.every((value) => typeof value === 'string' && value.length > 0) &&
@@ -2305,13 +2309,11 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
       passed: firstAttemptOutcome === 'transport_error' &&
         retryHttpStatuses.every((status) => status === options.successStatus) &&
         replay.status === options.successStatus &&
-        observedCounts[0] === expectedCount && observedCounts[1] === expectedCount &&
-        observedCounts[2] === expectedProcessedCount &&
-        observedCounts[3] === expectedProcessedCount &&
+        observedCounts.every((count, index) => count === expectedCounts[index]) &&
         receiverInstanceChanged,
       firstAttemptOutcome, retryHttpStatus: retryHttpStatuses[0], retryHttpStatuses,
       replayHttpStatus: replay.status,
-      observedCounts, receiverInstanceIds, receiverInstanceChanged, expectedProcessedCount });
+      observedCounts, expectedCounts, receiverInstanceIds, receiverInstanceChanged, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
 
