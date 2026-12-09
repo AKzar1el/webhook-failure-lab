@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { runLab } from '../src/run.mjs';
 import { startMock } from '../src/mock.mjs';
+import { toSarif } from '../src/sarif.mjs';
 
 const execFileAsync = promisify(execFile);
 const secret = 'whsec_' + randomBytes(32).toString('base64');
@@ -27,6 +28,7 @@ test('aborted chunked signed upload does not reserve its ID; full retry commits 
     assert.equal(report.scenario, 'aborted_chunked_upload_retry');
     assert.equal(report.firstAttemptOutcome, 'transport_error');
     assert.deepEqual(report.observedCounts, [1, 2, 2]);
+    assert.deepEqual(report.expectedCounts, [1, 2, 2]);
     assert.deepEqual(report.httpStatuses, [200, 200]);
   });
 });
@@ -50,6 +52,10 @@ test('detects receiver committing an effect from an incomplete HTTP chunked stre
     const report = result.scenarios.at(-1);
     assert.equal(report.firstAttemptOutcome, 'transport_error');
     assert.deepEqual(report.observedCounts, [2, 2, 2]);
+    assert.deepEqual(report.expectedCounts, [1, 2, 2]);
+    const failure = toSarif(result).runs[0].results.find(({ ruleId }) =>
+      ruleId === 'WFL_ABORTED_CHUNKED_UPLOAD_RETRY');
+    assert.match(failure.message.text, /"expectedCounts":\[1,2,2\]/);
     assert.equal(report.passed, false);
   });
 });
@@ -76,8 +82,10 @@ test('chunked and Content-Length abort probes use independent authenticated IDs'
       scenario === 'partial_body_upload_abort_retry');
     const chunked = result.scenarios.at(-1);
     assert.deepEqual(fixed.observedCounts, [1, 2, 2]);
+    assert.deepEqual(fixed.expectedCounts, [1, 2, 2]);
     assert.equal(chunked.scenario, 'aborted_chunked_upload_retry');
     assert.deepEqual(chunked.observedCounts, [2, 3, 3]);
+    assert.deepEqual(chunked.expectedCounts, [2, 3, 3]);
   });
 });
 

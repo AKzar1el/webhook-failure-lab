@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { runLab } from '../src/run.mjs';
 import { startMock } from '../src/mock.mjs';
+import { toJunit } from '../src/junit.mjs';
 
 const execFileAsync = promisify(execFile);
 const secret = 'whsec_' + randomBytes(32).toString('base64');
@@ -27,6 +28,7 @@ test('aborted partial signed upload leaves ID retryable; complete retry commits 
     assert.equal(report.scenario, 'partial_body_upload_abort_retry');
     assert.equal(report.firstAttemptOutcome, 'transport_error');
     assert.deepEqual(report.observedCounts, [1, 2, 2]);
+    assert.deepEqual(report.expectedCounts, [1, 2, 2]);
     assert.deepEqual(report.httpStatuses, [200, 200]);
     assert.equal(report.expectedProcessedCount, 2);
   });
@@ -51,6 +53,8 @@ test('detects receiver committing an effect while a partial upload is abandoned'
     const report = result.scenarios.at(-1);
     assert.equal(report.firstAttemptOutcome, 'transport_error');
     assert.deepEqual(report.observedCounts, [2, 2, 2]);
+    assert.deepEqual(report.expectedCounts, [1, 2, 2]);
+    assert.match(toJunit(result), /&quot;expectedCounts&quot;:\[1,2,2\]/);
     assert.equal(report.passed, false);
   });
 });
@@ -77,6 +81,7 @@ test('partial upload abort and precommit 503 retry use separate signed event IDs
     const report = result.scenarios.at(-1);
     assert.equal(report.scenario, 'partial_body_upload_abort_retry');
     assert.deepEqual(report.observedCounts, [2, 3, 3]);
+    assert.deepEqual(report.expectedCounts, [2, 3, 3]);
   });
 });
 
