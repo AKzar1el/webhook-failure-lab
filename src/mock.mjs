@@ -8,6 +8,7 @@ export async function startMock({ secret, previousSecret, retiredSecret, tenantB
   verifyFreshness = true, unsafeConcurrentDedupe = false, supportRetryFault = true,
   supportAsyncAck = true, unsafeAsyncAckDropJob = false,
   unsafeAsyncAckDoubleCommit = false, unsafeAsyncAckNoReservation = false,
+  unsafeAsyncAckRequeueReplay = false,
   supportRateLimitFault = true, unsafeReserveRateLimitedId = false,
   unsafeCommitRateLimitedBeforeReject = false, unsafeOmitRateLimitRetryAfter = false,
   supportMalformedValidation = true, unsafeAcceptMalformedSignedPayload = false,
@@ -123,6 +124,7 @@ export async function startMock({ secret, previousSecret, retiredSecret, tenantB
     throw new TypeError('dedupeRetentionSeconds must be a finite non-negative number');
   }
   const seen = new Set();
+  const settledAsyncIds = new Set();
   const seenCharsetKeys = new Set();
   const seenTransferKeys = new Set();
   const seenHeaderSpellings = new Set();
@@ -1075,12 +1077,13 @@ export async function startMock({ secret, previousSecret, retiredSecret, tenantB
       }
     }
     if (supportAsyncAck && typeof id === 'string' && id.startsWith('wfl_asyncack_')) {
-      if (!seen.has(id)) {
+      if (!seen.has(id) || (unsafeAsyncAckRequeueReplay && settledAsyncIds.has(id))) {
         // In-memory synthetic queue, not a durable job system.
         if (!unsafeAsyncAckNoReservation) seen.add(id);
         if (!unsafeAsyncAckDropJob) {
           setTimeout(() => {
             processedCount += unsafeAsyncAckDoubleCommit ? 2 : 1;
+            if (unsafeAsyncAckRequeueReplay) settledAsyncIds.add(id);
           }, 35);
         }
       }

@@ -1221,16 +1221,17 @@ signed events with **HTTP 202** and processes them later. Two identical signed
 deliveries are sent concurrently before the synthetic worker completes.
 After a bounded settlement window, the observer must report **one** new
 processed event. A third exact signed replay must also return 202 without
-recording another event. Use "asyncAckWaitMs": 1000 (default; integer
+recording another event after a second settlement window. Use "asyncAckWaitMs": 1000 (default; integer
 100-5000) to define how long the harness allows an asynchronous worker to
-finish before checking its observer.
+finish before each of the two observer checks.
 
 Broken local receivers acknowledge but drop queued work, record two effects
-for one job, or enqueue each concurrent copy without reserving its ID.
+for one job, enqueue each concurrent copy without reserving its ID, or
+enqueue a settled event again when it is replayed.
 The fixture uses an **in-memory** delayed worker and does not establish
 durable queue persistence, process-crash recovery, real provider delivery
-timing, or external exactly-once effects. Only one observation after the
-settlement window is asserted: a job completing later can change reality
+timing, or external exactly-once effects. Observations are bounded by the
+two settlement windows: a job completing later can change reality
 after the test. Enable this contract only for a receiver exposing the local
 processed-count adapter and an intentional 202 asynchronous response.
 

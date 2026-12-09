@@ -28,6 +28,7 @@ test('202 accepted duplicate deliveries result in one delayed observed effect', 
     assert.equal(probe.scenario, 'async_ack_dedupe');
     assert.deepEqual(probe.httpStatuses, [202, 202, 202]);
     assert.deepEqual(probe.observedCounts, [2, 2]);
+    assert.deepEqual(probe.expectedCounts, [2, 2]);
   });
 });
 
@@ -53,6 +54,18 @@ test('detects receiver queuing the same signed event twice before worker complet
     const result = await runLab({ ...config, ...option }, { secret });
     assert.equal(result.success, false);
     assert.ok(result.scenarios.at(-1).observedCounts[0] > 2);
+  });
+});
+
+test('detects a settled event that is queued again by a later replay', async () => {
+  await withReceiver({ unsafeAsyncAckRequeueReplay: true }, async (config) => {
+    const result = await runLab({ ...config, ...option }, { secret });
+    const probe = result.scenarios.at(-1);
+    assert.deepEqual(probe.httpStatuses, [202, 202, 202]);
+    assert.deepEqual(probe.observedCounts, [2, 3]);
+    assert.deepEqual(probe.expectedCounts, [2, 2]);
+    assert.equal(probe.passed, false);
+    assert.equal(result.success, false);
   });
 });
 
@@ -89,6 +102,7 @@ test('async acknowledgement composes with an independent rejected-signature retr
     assert.equal(result.success, true);
     assert.equal(result.scenarios.length, 6);
     assert.deepEqual(result.scenarios.at(-1).observedCounts, [3, 3]);
+    assert.deepEqual(result.scenarios.at(-1).expectedCounts, [3, 3]);
   });
 });
 
