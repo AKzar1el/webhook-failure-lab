@@ -148,6 +148,25 @@ test('CI failure evidence preserves recovery outcomes and retry checkpoints', ()
   assert.ok(!sarif.includes(marker));
 });
 
+test('CI failure evidence preserves receiver instance change without exporting identifiers', () => {
+  const marker = 'PRIVATE_RECEIVER_INSTANCE';
+  for (const receiverInstanceChanged of [false, true]) {
+    const report = { scenario: 'restart_preserves_idempotency', passed: false,
+      receiverInstanceChanged, receiverInstanceIds: [marker, marker], observedCounts: [2, 2, 2] };
+    assert.deepEqual(evidenceFor(report), { receiverInstanceChanged, observedCounts: [2, 2, 2] });
+    const result = { success: false, scenarios: [report] };
+    const junit = toJunit(result);
+    const sarif = toSarif(result).runs[0].results[0].message.text;
+    assert.ok(junit.includes(`&quot;receiverInstanceChanged&quot;:${receiverInstanceChanged}`));
+    assert.ok(sarif.includes(`"receiverInstanceChanged":${receiverInstanceChanged}`));
+    assert.ok(!junit.includes(marker));
+    assert.ok(!sarif.includes(marker));
+  }
+  for (const value of [0, 1, 'true', null, { id: marker }]) {
+    assert.deepEqual(evidenceFor({ receiverInstanceChanged: value }), {});
+  }
+});
+
 test('CI failure evidence preserves both transient failure checkpoint counts', () => {
   const marker = 'PRIVATE_RETRY_PAYLOAD';
   const report = { scenario: 'retry_after_transient_failure', passed: false,

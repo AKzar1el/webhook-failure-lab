@@ -38,6 +38,7 @@ const evidenceFields = [
   'httpStatus', 'httpStatuses',
   'firstAttemptOutcome', 'retryHttpStatus', 'retryHttpStatuses', 'replayHttpStatus',
   'retryAfterZero', 'allowPost', 'distinctSignatures', 'sameSocketReused', 'freshSocketUsed',
+  'receiverInstanceChanged',
   'compressedBodyBelowLimit', 'inflatedBodyExceedsLimit', 'corruptWireBodiesBelowLimit',
   'observedProcessedCount', 'observedCounts', 'expectedCounts', 'expectedProcessedCount',
   'observedCountAfterFailure', 'expectedCountAfterFailure',
@@ -51,6 +52,7 @@ const evidenceFields = [
 const syntheticStates = new Set(['missing', 'created', 'activated']);
 const booleanFields = new Set([
   'retryAfterZero', 'allowPost', 'distinctSignatures', 'sameSocketReused', 'freshSocketUsed',
+  'receiverInstanceChanged',
   'compressedBodyBelowLimit', 'inflatedBodyExceedsLimit', 'corruptWireBodiesBelowLimit',
 ]);
 const httpStatusFields = new Set([
