@@ -1898,7 +1898,8 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
       passed: firstAttemptOutcome === 'client_timeout' &&
         observedCountAfterTimeout === expectedProcessedCount &&
         retry.status === options.successStatus && count === expectedProcessedCount,
-      firstAttemptOutcome, observedCountAfterTimeout, retryHttpStatus: retry.status,
+      firstAttemptOutcome, observedCountAfterTimeout, expectedCountAfterTimeout: expectedProcessedCount,
+      retryHttpStatus: retry.status,
       observedProcessedCount: count, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
@@ -1938,7 +1939,8 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
         retry.status === options.successStatus &&
         observedCountAfterRetry === expectedProcessedCount &&
         replay.status === options.successStatus && count === expectedProcessedCount,
-      firstAttemptOutcome, observedCountAfterTimeout, retryHttpStatus: retry.status,
+      firstAttemptOutcome, observedCountAfterTimeout, expectedCountAfterTimeout: expectedCount,
+      retryHttpStatus: retry.status,
       observedCountAfterRetry, replayHttpStatus: replay.status,
       observedProcessedCount: count, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
