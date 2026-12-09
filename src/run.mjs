@@ -1851,8 +1851,8 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
         headers: { ...headers, 'x-wfl-test-fault': 'commit-then-drop-ack-once' }, body: lostAckBody,
       });
       firstAttemptOutcome = `http_${first.status}`;
-    } catch {
-      firstAttemptOutcome = 'transport_error';
+    } catch (error) {
+      firstAttemptOutcome = error?.name === 'TimeoutError' ? 'client_timeout' : 'transport_error';
     }
     const observedCountAfterLostAck = await observe();
     const retry = await request(options.endpoint, {
