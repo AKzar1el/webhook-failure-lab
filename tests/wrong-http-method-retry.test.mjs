@@ -28,8 +28,10 @@ test('valid signed PUT is rejected with 405 and Allow before same-ID POST succee
     const probe = result.scenarios.at(-1);
     assert.equal(probe.scenario, 'wrong_http_method_retry');
     assert.deepEqual(probe.httpStatuses, [405, 200, 200]);
+    assert.deepEqual(probe.expectedHttpStatuses, [405, 200, 200]);
     assert.equal(probe.allowPost, true);
     assert.deepEqual(probe.observedCounts, [1, 2, 2]);
+    assert.deepEqual(probe.expectedCounts, [1, 2, 2]);
   });
 });
 
@@ -37,8 +39,17 @@ test('detects a receiver that processes signed PUT as if it were POST', async ()
   await withReceiver({ unsafeAcceptWrongHttpMethod: true }, async (config) => {
     const result = await runLab({ ...config, rejectWrongHttpMethodRetry: true }, { secret });
     assert.equal(result.success, false);
-    assert.deepEqual(result.scenarios.at(-1).httpStatuses, [200, 200, 200]);
-    assert.deepEqual(result.scenarios.at(-1).observedCounts, [2, 2, 2]);
+    const probe = result.scenarios.at(-1);
+    assert.deepEqual(probe.httpStatuses, [200, 200, 200]);
+    assert.deepEqual(probe.expectedHttpStatuses, [405, 200, 200]);
+    assert.deepEqual(probe.observedCounts, [2, 2, 2]);
+    assert.deepEqual(probe.expectedCounts, [1, 2, 2]);
+    assert.match(toJunit(result), /&quot;expectedHttpStatuses&quot;:\[405,200,200\]/);
+    assert.match(toJunit(result), /&quot;expectedCounts&quot;:\[1,2,2\]/);
+    const findings = toSarif(result).runs[0].results;
+    assert.equal(findings.length, 1);
+    assert.match(findings[0].message.text, /"expectedHttpStatuses":\[405,200,200\]/);
+    assert.match(findings[0].message.text, /"expectedCounts":\[1,2,2\]/);
   });
 });
 
@@ -127,6 +138,7 @@ test('wrong-method retry composes with independent content-type retry', async ()
     assert.deepEqual(result.scenarios.slice(-2).map(({ scenario }) => scenario),
       ['wrong_content_type_retry', 'wrong_http_method_retry']);
     assert.deepEqual(result.scenarios.at(-1).observedCounts, [2, 3, 3]);
+    assert.deepEqual(result.scenarios.at(-1).expectedCounts, [2, 3, 3]);
   });
 });
 

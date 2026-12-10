@@ -938,14 +938,12 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const expectedProcessedCount = expectedCount + 1;
     const httpStatuses = [wrongMethod.status, corrected.status, replay.status];
     const observedCounts = [afterWrongMethod, afterCorrected, afterReplay];
+    const expectedHttpStatuses = [405, options.successStatus, options.successStatus];
+    const expectedCounts = [expectedCount, expectedProcessedCount, expectedProcessedCount];
     reports.push({ scenario: 'wrong_http_method_retry',
-      passed: httpStatuses[0] === 405 && allowPost &&
-        httpStatuses[1] === options.successStatus &&
-        httpStatuses[2] === options.successStatus &&
-        observedCounts[0] === expectedCount &&
-        observedCounts[1] === expectedProcessedCount &&
-        observedCounts[2] === expectedProcessedCount,
-      httpStatuses, allowPost, observedCounts, expectedProcessedCount });
+      passed: allowPost && httpStatuses.every((status, index) => status === expectedHttpStatuses[index]) &&
+        observedCounts.every((count, index) => count === expectedCounts[index]),
+      httpStatuses, expectedHttpStatuses, allowPost, observedCounts, expectedCounts, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
 
