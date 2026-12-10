@@ -13,8 +13,8 @@ const previous = 'whsec_' + Buffer.alloc(32, 2).toString('base64');
 const retired = 'whsec_' + Buffer.alloc(32, 3).toString('base64');
 const environment = { ...process.env, WFL_SECRET: secret,
   WFL_PREVIOUS_SECRET: '', WFL_RETIRED_SECRET: '', WFL_TENANT_B_SECRET: '' };
-const invoke = (command, path, env = {}) => exec(process.execPath,
-  ['bin/wfl.mjs', command, path], { env: { ...environment, ...env } });
+const invoke = (command, path, env = {}, extra = []) => exec(process.execPath,
+  ['bin/wfl.mjs', command, path, ...extra], { env: { ...environment, ...env } });
 
 test('check-config validates inputs without contacting an active receiver', async () => {
   let requests = 0;
@@ -34,6 +34,13 @@ test('check-config validates inputs without contacting an active receiver', asyn
     assert.equal(stderr, '');
     assert.equal(requests, 0);
 
+    await writeFile(path, JSON.stringify({ ...config, metadata: {
+      endpoint: 'ignored annotation', rejectMalformedSignedPaylod: true,
+    } }));
+    const annotated = await invoke('check-config', path);
+    assert.deepEqual(JSON.parse(annotated.stdout), { configurationValid: true, receiverVerified: false });
+    assert.equal(requests, 0);
+
     // Check the exact same option and signing-key validation as a real CLI run.
     await writeFile(path, JSON.stringify({ ...config, secretRotation: true }));
     const keys = { WFL_PREVIOUS_SECRET: previous, WFL_RETIRED_SECRET: retired };
@@ -50,6 +57,10 @@ test('check-config validates inputs without contacting an active receiver', asyn
       ['invalid HTTP status', JSON.stringify({ ...config, successStatus: 500 }), {}, /Invalid expected HTTP statuses/],
       ['unsupported target', JSON.stringify({ ...config, endpoint: 'https://example.invalid/' + marker }), {}, /loopback URL/],
       ['duplicate key', '{"endp\\u006fint":"' + marker + '",' + JSON.stringify(config).slice(1), {}, /unique top-level fields/],
+      ['misspelled opt-in', JSON.stringify({ ...config, rejectMalformedSignedPaylod: true }), {}, /Unknown configuration field/],
+      ['unknown private key and value', JSON.stringify({ ...config, [marker]: secret }), {}, /Unknown configuration field/],
+      ['inherited option name', JSON.stringify({ ...config, constructor: true }), {}, /Unknown configuration field/],
+      ['prototype key', JSON.stringify({ ...config, ['__proto__']: true }), {}, /Unknown configuration field/],
       ['malformed JSON', marker, {}, /not valid JSON/],
       ['missing secret', JSON.stringify(config), { WFL_SECRET: '' }, /Secret must use/],
       ['missing rotation keys', JSON.stringify({ ...config, secretRotation: true }), {}, /Secret must use/],
@@ -63,10 +74,29 @@ test('check-config validates inputs without contacting an active receiver', asyn
           assert.equal(error.stdout, '', label);
           assert.match(error.stderr, expected, label);
           assert.ok(!error.stderr.includes(marker), label);
+          assert.ok(!error.stderr.includes(secret), label);
           return true;
         });
       }
       assert.equal(requests, 0, label);
+    }
+
+    await writeFile(path, JSON.stringify({ ...config, rejectMalformedSignedPaylod: true }));
+    for (const format of ['sarif', 'junit']) {
+      await assert.rejects(invoke('run', path, {}, ['--format', format]), error => {
+        assert.equal(error.code, 2);
+        assert.ok(!error.stdout.includes(base));
+        assert.ok(!error.stdout.includes(secret));
+        if (format === 'sarif') {
+          const run = JSON.parse(error.stdout).runs[0];
+          assert.equal(run.invocations[0].executionSuccessful, false);
+          assert.deepEqual(run.results, []);
+        } else {
+          assert.match(error.stdout, /<testsuites tests="1" failures="0" errors="1">/);
+        }
+        return true;
+      });
+      assert.equal(requests, 0, format);
     }
 
     await assert.rejects(invoke('check-config', join(dir, marker)), error => {
