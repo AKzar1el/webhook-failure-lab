@@ -2042,17 +2042,16 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const observedResourceStates = [afterFirst.resourceState ?? null,
       afterCreate.resourceState ?? null, afterActivation.resourceState ?? null];
     const expectedProcessedCount = expectedCount + 2;
+    const expectedCounts = [expectedCount, expectedCount + 1, expectedProcessedCount];
+    const expectedResourceStates = ['missing', 'created', 'activated'];
     reports.push({ scenario: 'out_of_order_state_transition',
       passed: httpStatuses[0] === 409 &&
         httpStatuses[1] === options.successStatus &&
         httpStatuses[2] === options.successStatus &&
-        observedCounts[0] === expectedCount &&
-        observedCounts[1] === expectedCount + 1 &&
-        observedCounts[2] === expectedProcessedCount &&
-        observedResourceStates[0] === 'missing' &&
-        observedResourceStates[1] === 'created' &&
-        observedResourceStates[2] === 'activated',
-      httpStatuses, observedCounts, observedResourceStates, expectedProcessedCount });
+        observedCounts.every((count, index) => count === expectedCounts[index]) &&
+        observedResourceStates.every((state, index) => state === expectedResourceStates[index]),
+      httpStatuses, observedCounts, expectedCounts, observedResourceStates,
+      expectedResourceStates, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
 
@@ -2087,15 +2086,14 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const observedResourceStates = [afterCreate.resourceState ?? null,
       afterActivation.resourceState ?? null, afterReplay.resourceState ?? null];
     const expectedProcessedCount = expectedCount + 2;
+    const expectedCounts = [expectedCount + 1, expectedProcessedCount, expectedProcessedCount];
+    const expectedResourceStates = ['created', 'activated', 'activated'];
     reports.push({ scenario: 'delayed_creation_replay_after_activation',
       passed: httpStatuses.every((status) => status === options.successStatus) &&
-        observedCounts[0] === expectedCount + 1 &&
-        observedCounts[1] === expectedProcessedCount &&
-        observedCounts[2] === expectedProcessedCount &&
-        observedResourceStates[0] === 'created' &&
-        observedResourceStates[1] === 'activated' &&
-        observedResourceStates[2] === 'activated',
-      httpStatuses, observedCounts, observedResourceStates, expectedProcessedCount });
+        observedCounts.every((count, index) => count === expectedCounts[index]) &&
+        observedResourceStates.every((state, index) => state === expectedResourceStates[index]),
+      httpStatuses, observedCounts, expectedCounts, observedResourceStates,
+      expectedResourceStates, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
 
