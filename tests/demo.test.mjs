@@ -167,3 +167,64 @@ test('demo rejects repeated or conflicting deadline modes', async () => {
     });
   }
 });
+
+test('retry matrix demo distinguishes rejected, throttled and committed deliveries', async () => {
+  const { stdout, stderr } = await demo(['--retry-matrix']);
+  const report = JSON.parse(stdout);
+  assert.equal(report.success, true);
+  assert.equal(report.scenarios.length, 7);
+  assert.ok(report.scenarios.every(({ passed }) => passed));
+  const [transient, rateLimit, committed] = report.scenarios.slice(-3);
+  assert.equal(transient.scenario, 'retry_after_transient_failure');
+  assert.deepEqual(transient.httpStatuses, [503, 200]);
+  assert.equal(transient.observedCountAfterFailure, 1);
+  assert.equal(transient.observedProcessedCount, 2);
+  assert.equal(rateLimit.scenario, 'retry_after_rate_limit');
+  assert.deepEqual(rateLimit.httpStatuses, [429, 200, 200]);
+  assert.equal(rateLimit.retryAfterZero, true);
+  assert.deepEqual(rateLimit.observedCounts, [2, 3, 3]);
+  assert.equal(committed.scenario, 'retry_after_committed_503');
+  assert.deepEqual(committed.httpStatuses, [503, 200]);
+  assert.deepEqual(committed.observedCounts, [4, 4]);
+  assert.doesNotMatch(stdout + stderr, /whsec_|webhook-signature|127\.0\.0\.1/);
+});
+
+test('broken retry matrix isolates lost post-commit deduplication in all report formats', async () => {
+  for (const format of ['json', 'junit', 'sarif']) {
+    await assert.rejects(demo(['--retry-matrix', '--broken', '--format', format]), error => {
+      assert.equal(error.code, 1);
+      if (format === 'json') {
+        const report = JSON.parse(error.stdout);
+        assert.equal(report.success, false);
+        assert.equal(report.scenarios.length, 7);
+        const failed = report.scenarios.filter(({ passed }) => !passed);
+        assert.equal(failed.length, 1);
+        assert.equal(failed[0].scenario, 'retry_after_committed_503');
+        assert.deepEqual(failed[0].expectedCounts, [4, 4]);
+        assert.deepEqual(failed[0].observedCounts, [4, 5]);
+      } else if (format === 'junit') {
+        assert.match(error.stdout, /<testsuites tests="7" failures="1" errors="0">/);
+        assert.match(error.stdout, /name="retry_after_committed_503">\s*<failure/);
+      } else {
+        const run = JSON.parse(error.stdout).runs[0];
+        assert.equal(run.invocations[0].executionSuccessful, true);
+        assert.equal(run.results.length, 1);
+        assert.equal(run.results[0].ruleId, 'WFL_RETRY_AFTER_COMMITTED_503');
+      }
+      assert.doesNotMatch(error.stdout + error.stderr, /whsec_|webhook-signature|127\.0\.0\.1/);
+      return true;
+    });
+  }
+});
+
+test('retry matrix demo rejects duplicate and conflicting mode flags', async () => {
+  for (const args of [['--retry-matrix', '--retry-matrix'], ['--retry-matrix', '--lost-ack'],
+    ['--lost-ack', '--retry-matrix'], ['--retry-matrix', '--timeouts'], ['--timeouts', '--retry-matrix']]) {
+    await assert.rejects(demo(args), error => {
+      assert.equal(error.code, 2);
+      assert.equal(error.stdout, '');
+      assert.match(error.stderr, /Usage:/);
+      return true;
+    });
+  }
+});
