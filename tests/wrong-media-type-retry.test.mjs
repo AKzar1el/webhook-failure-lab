@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { runLab } from '../src/run.mjs';
 import { startMock } from '../src/mock.mjs';
+import { toJunit } from '../src/junit.mjs';
+import { toSarif } from '../src/sarif.mjs';
 
 const execFileAsync = promisify(execFile);
 const secret = `whsec_${randomBytes(32).toString('base64')}`;
@@ -26,7 +28,9 @@ test('signed JSON with text/plain is rejected before dedupe, then corrected medi
     const report = result.scenarios.at(-1);
     assert.equal(report.scenario, 'wrong_content_type_retry');
     assert.deepEqual(report.httpStatuses, [415, 200, 200]);
+    assert.deepEqual(report.expectedHttpStatuses, [415, 200, 200]);
     assert.deepEqual(report.observedCounts, [1, 2, 2]);
+    assert.deepEqual(report.expectedCounts, [1, 2, 2]);
     assert.equal(report.expectedProcessedCount, 2);
   });
 });
@@ -49,7 +53,16 @@ test('detects rejected media type that still reserves the signed ID', async () =
     const report = result.scenarios.at(-1);
     assert.deepEqual(report.httpStatuses, [415, 200, 200]);
     assert.deepEqual(report.observedCounts, [1, 1, 1]);
+    assert.deepEqual(report.expectedHttpStatuses, [415, 200, 200]);
+    assert.deepEqual(report.expectedCounts, [1, 2, 2]);
     assert.equal(report.passed, false);
+    const junit = toJunit(result);
+    assert.match(junit, /&quot;expectedHttpStatuses&quot;:\[415,200,200\]/);
+    assert.match(junit, /&quot;expectedCounts&quot;:\[1,2,2\]/);
+    const findings = toSarif(result).runs[0].results;
+    assert.equal(findings.length, 1);
+    assert.match(findings[0].message.text, /"expectedHttpStatuses":\[415,200,200\]/);
+    assert.match(findings[0].message.text, /"expectedCounts":\[1,2,2\]/);
   });
 });
 
@@ -93,6 +106,7 @@ test('media-type correction composes with independently signed malformed-body re
     assert.equal(result.scenarios[4].scenario, 'malformed_signed_payload_retry');
     assert.equal(result.scenarios[5].scenario, 'wrong_content_type_retry');
     assert.deepEqual(result.scenarios[5].observedCounts, [2, 3, 3]);
+    assert.deepEqual(result.scenarios[5].expectedCounts, [2, 3, 3]);
   });
 });
 
@@ -108,6 +122,8 @@ test('CLI reports media-type retry without disclosing signing keys or HMACs', as
       assert.equal(result.success, true);
       assert.equal(result.scenarios.at(-1).scenario, 'wrong_content_type_retry');
       assert.deepEqual(result.scenarios.at(-1).observedCounts, [1, 2, 2]);
+      assert.deepEqual(result.scenarios.at(-1).expectedCounts, [1, 2, 2]);
+      assert.deepEqual(result.scenarios.at(-1).expectedHttpStatuses, [415, 200, 200]);
       assert.ok(!stdout.includes(secret));
       assert.ok(!stderr.includes(secret));
       assert.ok(!stdout.includes('webhook-signature'));
