@@ -93,6 +93,25 @@ services. `--timeouts` and `--lost-ack` are mutually exclusive modes.
 
 The four initial scenarios are: valid event (count +1), **duplicate same event ID** (no extra effect), **body tampering after signing** (reject + no effect), and **signed but expired timestamp** (reject + no effect). The CLI exits 0 only if all checks pass, 1 for assertion failures, 2 for bad input/transport errors. Output is machine-readable JSON.
 
+### Check configuration before starting a receiver
+
+With the same synthetic `WFL_SECRET` (and any additional test keys required by
+enabled options) set, run:
+
+```sh
+node bin/wfl.mjs check-config lab.json
+```
+
+This uses the real CLI's config parser, loopback URL restrictions, signing-key
+checks and option/controller requirements, but makes **no HTTP requests**.
+It exits 0 with `{"configurationValid":true,"receiverVerified":false}` or
+exits 2 with a diagnostic on stderr and no stdout. It never echoes key values
+or target URLs. No receiver needs to be running, so CI can fail fast on
+invalid configuration before starting a service. This command accepts no
+report-format flag and does not verify connectivity, signing-key agreement,
+observer behavior or any receiver contract. Run the regular `run` command
+after the receiver is ready.
+
 ### Optional unsigned replay of a cached event ID
 
 Add `"rejectUnsignedCachedDuplicate": true` when a local receiver must authenticate

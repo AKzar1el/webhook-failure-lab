@@ -671,9 +671,9 @@ function checkOptions(config, secret, previousSecret, retiredSecret, tenantBSecr
     retentionWindowSeconds };
 }
 
-export async function runLab(config, { secret, previousSecret, retiredSecret, tenantBSecret,
-  restartReceiver, recoverReceiver, advanceReceiverTime, request: transport = fetch,
-  clock = () => Math.floor(Date.now() / 1000) } = {}) {
+// Validate the full input contract before any receiver request or process-controller call.
+export function validateLabConfig(config, { secret, previousSecret, retiredSecret, tenantBSecret,
+  restartReceiver, recoverReceiver, advanceReceiverTime } = {}) {
   const options = checkOptions(config, secret, previousSecret, retiredSecret, tenantBSecret);
   if (options.restartAfterCommit && typeof restartReceiver !== 'function') {
     throw new TypeError('restartReceiver must be a local process-controller function');
@@ -685,6 +685,14 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
   if (options.retentionWindowSeconds !== undefined && typeof advanceReceiverTime !== 'function') {
     throw new TypeError('advanceReceiverTime must be a local synthetic time-controller function');
   }
+  return options;
+}
+
+export async function runLab(config, { secret, previousSecret, retiredSecret, tenantBSecret,
+  restartReceiver, recoverReceiver, advanceReceiverTime, request: transport = fetch,
+  clock = () => Math.floor(Date.now() / 1000) } = {}) {
+  const options = validateLabConfig(config, { secret, previousSecret, retiredSecret, tenantBSecret,
+    restartReceiver, recoverReceiver, advanceReceiverTime });
   const reports = [];
   const timeout = () => AbortSignal.timeout(options.timeoutMs);
   const request = async (target, init) => {
