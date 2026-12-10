@@ -967,14 +967,12 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const expectedProcessedCount = expectedCount + 1;
     const httpStatuses = [unsupported.status, corrected.status, replay.status];
     const observedCounts = [afterUnsupported, afterCorrected, afterReplay];
+    const expectedHttpStatuses = [415, options.successStatus, options.successStatus];
+    const expectedCounts = [expectedCount, expectedProcessedCount, expectedProcessedCount];
     reports.push({ scenario: 'unsupported_content_encoding_retry',
-      passed: httpStatuses[0] === 415 &&
-        httpStatuses[1] === options.successStatus &&
-        httpStatuses[2] === options.successStatus &&
-        observedCounts[0] === expectedCount &&
-        observedCounts[1] === expectedProcessedCount &&
-        observedCounts[2] === expectedProcessedCount,
-      httpStatuses, observedCounts, expectedProcessedCount });
+      passed: httpStatuses.every((status, index) => status === expectedHttpStatuses[index]) &&
+        observedCounts.every((count, index) => count === expectedCounts[index]),
+      httpStatuses, expectedHttpStatuses, observedCounts, expectedCounts, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
 

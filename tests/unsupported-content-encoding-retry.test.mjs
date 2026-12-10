@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { runLab } from '../src/run.mjs';
 import { startMock } from '../src/mock.mjs';
+import { toJunit } from '../src/junit.mjs';
+import { toSarif } from '../src/sarif.mjs';
 
 const execFileAsync = promisify(execFile);
 const secret = `whsec_${randomBytes(32).toString('base64')}`;
@@ -26,7 +28,9 @@ test('unsupported Content-Encoding is rejected before dedupe; unchanged signed r
     const report = result.scenarios.at(-1);
     assert.equal(report.scenario, 'unsupported_content_encoding_retry');
     assert.deepEqual(report.httpStatuses, [415, 200, 200]);
+    assert.deepEqual(report.expectedHttpStatuses, [415, 200, 200]);
     assert.deepEqual(report.observedCounts, [1, 2, 2]);
+    assert.deepEqual(report.expectedCounts, [1, 2, 2]);
     assert.equal(report.expectedProcessedCount, 2);
   });
 });
@@ -44,8 +48,17 @@ test('detects a rejected encoding that incorrectly reserves the signed event ID'
   await withReceiver({ unsafePoisonUnsupportedEncodingDedupe: true }, async (config) => {
     const result = await runLab({ ...config, rejectUnsupportedContentEncodingRetry: true }, { secret });
     assert.equal(result.success, false);
-    assert.deepEqual(result.scenarios.at(-1).httpStatuses, [415, 200, 200]);
-    assert.deepEqual(result.scenarios.at(-1).observedCounts, [1, 1, 1]);
+    const report = result.scenarios.at(-1);
+    assert.deepEqual(report.httpStatuses, [415, 200, 200]);
+    assert.deepEqual(report.observedCounts, [1, 1, 1]);
+    assert.deepEqual(report.expectedHttpStatuses, [415, 200, 200]);
+    assert.deepEqual(report.expectedCounts, [1, 2, 2]);
+    assert.match(toJunit(result), /&quot;expectedHttpStatuses&quot;:\[415,200,200\]/);
+    assert.match(toJunit(result), /&quot;expectedCounts&quot;:\[1,2,2\]/);
+    const findings = toSarif(result).runs[0].results;
+    assert.equal(findings.length, 1);
+    assert.match(findings[0].message.text, /"expectedHttpStatuses":\[415,200,200\]/);
+    assert.match(findings[0].message.text, /"expectedCounts":\[1,2,2\]/);
   });
 });
 
@@ -87,6 +100,7 @@ test('content-encoding recovery composes with wrong media-type recovery', async 
     assert.deepEqual(result.scenarios.slice(-2).map(({ scenario }) => scenario),
       ['wrong_content_type_retry', 'unsupported_content_encoding_retry']);
     assert.deepEqual(result.scenarios.at(-1).observedCounts, [2, 3, 3]);
+    assert.deepEqual(result.scenarios.at(-1).expectedCounts, [2, 3, 3]);
   });
 });
 
@@ -102,6 +116,8 @@ test('CLI exposes content-encoding recovery without leaking signing material', a
       assert.equal(result.success, true);
       assert.equal(result.scenarios.at(-1).scenario, 'unsupported_content_encoding_retry');
       assert.deepEqual(result.scenarios.at(-1).observedCounts, [1, 2, 2]);
+      assert.deepEqual(result.scenarios.at(-1).expectedCounts, [1, 2, 2]);
+      assert.deepEqual(result.scenarios.at(-1).expectedHttpStatuses, [415, 200, 200]);
       assert.ok(!stdout.includes(secret));
       assert.ok(!stderr.includes(secret));
       assert.ok(!stdout.includes('webhook-signature'));
