@@ -35,7 +35,7 @@ export function safeScenario(value) {
 
 // Allowlist receiver-reported observations before exporting CI artifacts.
 const evidenceFields = [
-  'httpStatus', 'httpStatuses',
+  'httpStatus', 'httpStatuses', 'expectedHttpStatuses',
   'firstAttemptOutcome', 'expectedFirstAttemptOutcome', 'retryHttpStatus', 'retryHttpStatuses', 'replayHttpStatus',
   'retryAfterZero', 'allowPost', 'distinctSignatures', 'sameSocketReused', 'freshSocketUsed',
   'receiverInstanceChanged',
@@ -56,14 +56,14 @@ const booleanFields = new Set([
   'compressedBodyBelowLimit', 'inflatedBodyExceedsLimit', 'corruptWireBodiesBelowLimit',
 ]);
 const httpStatusFields = new Set([
-  'httpStatus', 'httpStatuses', 'retryHttpStatus', 'retryHttpStatuses', 'replayHttpStatus',
+  'httpStatus', 'httpStatuses', 'expectedHttpStatuses', 'retryHttpStatus', 'retryHttpStatuses', 'replayHttpStatus',
 ]);
 const stateFields = new Set([
   'observedResourceState', 'expectedResourceState',
   'observedResourceStates', 'expectedResourceStates',
 ]);
 const listFields = new Set([
-  'httpStatuses', 'retryHttpStatuses', 'observedCounts', 'expectedCounts',
+  'httpStatuses', 'expectedHttpStatuses', 'retryHttpStatuses', 'observedCounts', 'expectedCounts',
   'observedResourceStates', 'expectedResourceStates',
   'observedResourceVersions', 'expectedResourceVersions',
 ]);
