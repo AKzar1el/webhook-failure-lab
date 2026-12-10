@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { runLab } from '../src/run.mjs';
 import { startMock } from '../src/mock.mjs';
+import { toJunit } from '../src/junit.mjs';
+import { toSarif } from '../src/sarif.mjs';
 
 const execFileAsync = promisify(execFile);
 const secret = `whsec_${randomBytes(32).toString('base64')}`;
@@ -26,7 +28,9 @@ test('two authenticated malformed gzip streams reject before corrected same-ID r
     const report = result.scenarios.at(-1);
     assert.equal(report.scenario, 'malformed_gzip_retry');
     assert.deepEqual(report.httpStatuses, [400, 400, 200, 200]);
+    assert.deepEqual(report.expectedHttpStatuses, [400, 400, 200, 200]);
     assert.deepEqual(report.observedCounts, [1, 1, 2, 2]);
+    assert.deepEqual(report.expectedCounts, [1, 1, 2, 2]);
     assert.equal(report.expectedProcessedCount, 2);
     assert.equal(report.corruptWireBodiesBelowLimit, true);
   });
@@ -45,8 +49,17 @@ test('detects rejected malformed gzip reserving an event ID before correction', 
   await withReceiver({ unsafeCacheMalformedGzip: true }, async (config) => {
     const result = await runLab({ ...config, rejectMalformedGzipRetry: true }, { secret });
     assert.equal(result.success, false);
-    assert.deepEqual(result.scenarios.at(-1).httpStatuses, [400, 400, 200, 200]);
-    assert.deepEqual(result.scenarios.at(-1).observedCounts, [1, 1, 1, 1]);
+    const report = result.scenarios.at(-1);
+    assert.deepEqual(report.httpStatuses, [400, 400, 200, 200]);
+    assert.deepEqual(report.observedCounts, [1, 1, 1, 1]);
+    assert.deepEqual(report.expectedHttpStatuses, [400, 400, 200, 200]);
+    assert.deepEqual(report.expectedCounts, [1, 1, 2, 2]);
+    assert.match(toJunit(result), /&quot;expectedHttpStatuses&quot;:\[400,400,200,200\]/);
+    assert.match(toJunit(result), /&quot;expectedCounts&quot;:\[1,1,2,2\]/);
+    const findings = toSarif(result).runs[0].results;
+    assert.equal(findings.length, 1);
+    assert.match(findings[0].message.text, /"expectedHttpStatuses":\[400,400,200,200\]/);
+    assert.match(findings[0].message.text, /"expectedCounts":\[1,1,2,2\]/);
   });
 });
 
@@ -87,6 +100,7 @@ test('malformed gzip rejection composes with the gzip inflation-size cap', async
     assert.deepEqual(result.scenarios.slice(-2).map((x) => x.scenario),
       ['oversized_gzip_retry', 'malformed_gzip_retry']);
     assert.deepEqual(result.scenarios.at(-1).observedCounts, [2, 2, 3, 3]);
+    assert.deepEqual(result.scenarios.at(-1).expectedCounts, [2, 2, 3, 3]);
   });
 });
 
@@ -102,6 +116,8 @@ test('CLI reports malformed gzip verdict without exposing signatures or raw byte
       assert.equal(report.success, true);
       assert.equal(report.scenarios.at(-1).scenario, 'malformed_gzip_retry');
       assert.deepEqual(report.scenarios.at(-1).httpStatuses, [400, 400, 200, 200]);
+      assert.deepEqual(report.scenarios.at(-1).expectedHttpStatuses, [400, 400, 200, 200]);
+      assert.deepEqual(report.scenarios.at(-1).expectedCounts, [1, 1, 2, 2]);
       assert.ok(!stdout.includes(secret));
       assert.ok(!stderr.includes(secret));
       assert.ok(!stdout.includes('webhook-signature'));
