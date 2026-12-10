@@ -1650,15 +1650,14 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const expectedProcessedCount = expectedCount + 1;
     const httpStatuses = [truncated.status, badChecksum.status, corrected.status, replay.status];
     const observedCounts = [afterTruncated, afterBadChecksum, afterCorrected, afterReplay];
+    const expectedHttpStatuses = [400, 400, options.successStatus, options.successStatus];
+    const expectedCounts = [expectedCount, expectedCount, expectedProcessedCount, expectedProcessedCount];
     reports.push({ scenario: 'malformed_gzip_retry',
       passed: corruptWireBodiesBelowLimit &&
-        httpStatuses[0] === 400 && httpStatuses[1] === 400 &&
-        httpStatuses[2] === options.successStatus &&
-        httpStatuses[3] === options.successStatus &&
-        observedCounts[0] === expectedCount && observedCounts[1] === expectedCount &&
-        observedCounts[2] === expectedProcessedCount &&
-        observedCounts[3] === expectedProcessedCount,
-      httpStatuses, observedCounts, expectedProcessedCount, corruptWireBodiesBelowLimit });
+        httpStatuses.every((status, index) => status === expectedHttpStatuses[index]) &&
+        observedCounts.every((count, index) => count === expectedCounts[index]),
+      httpStatuses, expectedHttpStatuses, observedCounts, expectedCounts,
+      expectedProcessedCount, corruptWireBodiesBelowLimit });
     expectedCount = expectedProcessedCount;
   }
 
