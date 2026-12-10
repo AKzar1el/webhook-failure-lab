@@ -73,6 +73,27 @@ it at 3. Inspect `firstAttemptOutcome`, `retryHttpStatus` and the observed and
 expected counts. This synthetic demo uses the actual CLI and no external
 services. `--timeouts` and `--lost-ack` are mutually exclusive modes.
 
+To preview HTTP retry behavior in a single run, including CI-friendly reports:
+
+```sh
+node scripts/demo.mjs --retry-matrix
+node scripts/demo.mjs --retry-matrix --format junit > retry-matrix.xml
+node scripts/demo.mjs --retry-matrix --broken --format sarif > retry-matrix-broken.sarif
+```
+
+The healthy run passes seven checks: four baseline cases, a pre-commit 503,
+a pre-commit 429 with `Retry-After: 0`, and a post-commit 503. The first
+two retry paths must add one effect only after a successful retry; the last
+must already have committed and must not add another effect on retry.
+The broken mode deliberately loses the deduplication record after the last
+503: the expected counts are `[4, 4]`, but the observer reports `[4, 5]`.
+Only `retry_after_committed_503` fails and the command exits 1. Its SARIF
+finding is `WFL_RETRY_AFTER_COMMITTED_503`; a JUnit report records one failure.
+In CI, retain the report even on a nonzero exit; do not treat exit 2 as a
+receiver failure. This offline demonstration is not a retry scheduler or
+proof of external business effects. `--retry-matrix`, `--timeouts`, and
+`--lost-ack` cannot be combined.
+
 ## Integrate a local receiver
 
 1. Run the application under test **locally** with the Standard Webhooks `whsec_` test secret from `WFL_SECRET`. Use a random synthetic key distinct from production credentials.

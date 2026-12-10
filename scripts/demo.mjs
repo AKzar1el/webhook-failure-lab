@@ -10,26 +10,30 @@ async function main(args) {
   let broken = false;
   let lostAck = false;
   let timeouts = false;
+  let retryMatrix = false;
   let format;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--broken' && !broken) {
       broken = true;
-    } else if (args[i] === '--lost-ack' && !lostAck && !timeouts) {
+    } else if (args[i] === '--lost-ack' && !lostAck && !timeouts && !retryMatrix) {
       lostAck = true;
-    } else if (args[i] === '--timeouts' && !timeouts && !lostAck) {
+    } else if (args[i] === '--timeouts' && !timeouts && !lostAck && !retryMatrix) {
       timeouts = true;
+    } else if (args[i] === '--retry-matrix' && !retryMatrix && !lostAck && !timeouts) {
+      retryMatrix = true;
     } else if (args[i] === '--format' && format === undefined &&
         ['json', 'sarif', 'junit'].includes(args[i + 1])) {
       format = args[++i];
     } else {
-      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack|--timeouts] [--format json|sarif|junit]');
+      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack|--timeouts|--retry-matrix] [--format json|sarif|junit]');
       return 2;
     }
   }
 
   const secret = `whsec_${randomBytes(32).toString('base64')}`;
-  const receiver = await startMock({ secret, dedupe: lostAck || !broken,
-    unsafeForgetLostAckDedupe: lostAck && broken });
+  const receiver = await startMock({ secret, dedupe: lostAck || retryMatrix || !broken,
+    unsafeForgetLostAckDedupe: lostAck && broken,
+    unsafeForgetCommitted503Dedupe: retryMatrix && broken });
   let directory;
   let configWritten = false;
   try {
@@ -37,7 +41,8 @@ async function main(args) {
     const configPath = join(directory, 'lab.json');
     const config = lostAck ? { ...receiver.config, lostAckAfterCommit: true } :
       timeouts ? { ...receiver.config, timeoutAfterCommit: true, timeoutBeforeCommit: true,
-        timeoutMs: 1500 } : receiver.config;
+        timeoutMs: 1500 } : retryMatrix ? { ...receiver.config, retryAfterTransientFailure: true,
+        retryAfterRateLimit: true, retryAfterCommittedError: true } : receiver.config;
     await writeFile(configPath, JSON.stringify(config), { flag: 'wx' });
     configWritten = true;
     const cli = fileURLToPath(new URL('../bin/wfl.mjs', import.meta.url));
