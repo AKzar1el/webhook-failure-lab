@@ -36,7 +36,7 @@ export function safeScenario(value) {
 // Allowlist receiver-reported observations before exporting CI artifacts.
 const evidenceFields = [
   'httpStatus', 'httpStatuses',
-  'firstAttemptOutcome', 'retryHttpStatus', 'retryHttpStatuses', 'replayHttpStatus',
+  'firstAttemptOutcome', 'expectedFirstAttemptOutcome', 'retryHttpStatus', 'retryHttpStatuses', 'replayHttpStatus',
   'retryAfterZero', 'allowPost', 'distinctSignatures', 'sameSocketReused', 'freshSocketUsed',
   'receiverInstanceChanged',
   'compressedBodyBelowLimit', 'inflatedBodyExceedsLimit', 'corruptWireBodiesBelowLimit',
@@ -75,6 +75,8 @@ export function evidenceFor(report) {
       (value.length === 8 && /^http_[1-5][0-9]{2}$/.test(value)));
   const safeScalar = (field, value) => field === 'firstAttemptOutcome'
     ? safeOutcome(value)
+    : field === 'expectedFirstAttemptOutcome'
+    ? value === 'transport_error' || value === 'client_timeout'
     : field === 'retentionWindowSeconds'
     ? Number.isInteger(value) && value >= 2 && value <= 240
     : booleanFields.has(field)

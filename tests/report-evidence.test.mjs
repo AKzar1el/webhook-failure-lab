@@ -243,6 +243,23 @@ test('recovery evidence accepts only canonical outcomes and bounded typed observ
   assert.deepEqual(evidenceFor({ retryHttpStatuses: Array(17).fill(200) }), {});
 });
 
+test('CI failure evidence distinguishes expected transport faults from observed outcomes', () => {
+  for (const [scenario, expectedFirstAttemptOutcome, firstAttemptOutcome] of [
+    ['lost_ack_after_commit', 'transport_error', 'client_timeout'],
+    ['client_timeout_before_commit', 'client_timeout', 'http_200'],
+  ]) {
+    const report = { scenario, passed: false, expectedFirstAttemptOutcome, firstAttemptOutcome };
+    assert.deepEqual(evidenceFor(report), { firstAttemptOutcome, expectedFirstAttemptOutcome });
+    const result = { success: false, scenarios: [report] };
+    assert.ok(toJunit(result).includes(`&quot;expectedFirstAttemptOutcome&quot;:&quot;${expectedFirstAttemptOutcome}&quot;`));
+    assert.ok(toSarif(result).runs[0].results[0].message.text.includes(
+      `"expectedFirstAttemptOutcome":"${expectedFirstAttemptOutcome}"`));
+  }
+  for (const value of ['http_200', 'transport_error: private', 'PRIVATE', true, null, {}]) {
+    assert.deepEqual(evidenceFor({ expectedFirstAttemptOutcome: value }), {});
+  }
+});
+
 test('CI failure evidence retains the bounded synthetic retention window', () => {
   const marker = 'PRIVATE_RETENTION_CONFIG';
   for (const retentionWindowSeconds of [2, 60, 240]) {

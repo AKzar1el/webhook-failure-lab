@@ -370,6 +370,7 @@ test('lost-ack scenario rejects a client timeout instead of a dropped connection
     assert.equal(lostAck.observedProcessedCount, 2);
     assert.equal(lostAck.retryHttpStatus, 200);
     assert.equal(lostAck.firstAttemptOutcome, 'client_timeout');
+    assert.equal(lostAck.expectedFirstAttemptOutcome, 'transport_error');
     assert.equal(lostAck.passed, false);
     assert.equal(result.success, false);
   });

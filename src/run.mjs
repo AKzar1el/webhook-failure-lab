@@ -1859,11 +1859,12 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     });
     const count = await observe();
     const expectedProcessedCount = expectedCount + 1;
+    const expectedFirstAttemptOutcome = 'transport_error';
     reports.push({ scenario: 'lost_ack_after_commit',
-      passed: firstAttemptOutcome === 'transport_error' &&
+      passed: firstAttemptOutcome === expectedFirstAttemptOutcome &&
         observedCountAfterLostAck === expectedProcessedCount &&
         retry.status === options.successStatus && count === expectedProcessedCount,
-      firstAttemptOutcome, observedCountAfterLostAck, retryHttpStatus: retry.status,
+      firstAttemptOutcome, expectedFirstAttemptOutcome, observedCountAfterLostAck, retryHttpStatus: retry.status,
       observedProcessedCount: count, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
@@ -1893,11 +1894,12 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     });
     const count = await observe();
     const expectedProcessedCount = expectedCount + 1;
+    const expectedFirstAttemptOutcome = 'client_timeout';
     reports.push({ scenario: 'client_timeout_after_commit',
-      passed: firstAttemptOutcome === 'client_timeout' &&
+      passed: firstAttemptOutcome === expectedFirstAttemptOutcome &&
         observedCountAfterTimeout === expectedProcessedCount &&
         retry.status === options.successStatus && count === expectedProcessedCount,
-      firstAttemptOutcome, observedCountAfterTimeout, expectedCountAfterTimeout: expectedProcessedCount,
+      firstAttemptOutcome, expectedFirstAttemptOutcome, observedCountAfterTimeout, expectedCountAfterTimeout: expectedProcessedCount,
       retryHttpStatus: retry.status,
       observedProcessedCount: count, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
@@ -1932,13 +1934,14 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     });
     const count = await observe();
     const expectedProcessedCount = expectedCount + 1;
+    const expectedFirstAttemptOutcome = 'client_timeout';
     reports.push({ scenario: 'client_timeout_before_commit',
-      passed: firstAttemptOutcome === 'client_timeout' &&
+      passed: firstAttemptOutcome === expectedFirstAttemptOutcome &&
         observedCountAfterTimeout === expectedCount &&
         retry.status === options.successStatus &&
         observedCountAfterRetry === expectedProcessedCount &&
         replay.status === options.successStatus && count === expectedProcessedCount,
-      firstAttemptOutcome, observedCountAfterTimeout, expectedCountAfterTimeout: expectedCount,
+      firstAttemptOutcome, expectedFirstAttemptOutcome, observedCountAfterTimeout, expectedCountAfterTimeout: expectedCount,
       retryHttpStatus: retry.status,
       observedCountAfterRetry, replayHttpStatus: replay.status,
       observedProcessedCount: count, expectedProcessedCount });
@@ -2245,14 +2248,15 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const receiverInstanceChanged = receiverInstanceIds.every((value) => typeof value === 'string' && value.length > 0) &&
       receiverInstanceIds[0] !== receiverInstanceIds[1];
     const retryHttpStatuses = retries.map((response) => response.status);
+    const expectedFirstAttemptOutcome = 'transport_error';
     reports.push({ scenario: options.parallelCrashRecoveryRetries === undefined ?
       'crash_after_persist_before_ack' : 'crash_after_persist_parallel_retries',
-      passed: firstAttemptOutcome === 'transport_error' &&
+      passed: firstAttemptOutcome === expectedFirstAttemptOutcome &&
         retryHttpStatuses.every((status) => status === options.successStatus) &&
         (replay === null || replay.status === options.successStatus) &&
         observedCounts.every((count, index) => count === expectedCounts[index]) &&
         receiverInstanceChanged,
-      firstAttemptOutcome, retryHttpStatus: retryHttpStatuses[0], retryHttpStatuses,
+      firstAttemptOutcome, expectedFirstAttemptOutcome, retryHttpStatus: retryHttpStatuses[0], retryHttpStatuses,
       ...(replay === null ? {} : { replayHttpStatus: replay.status }),
       observedCounts, expectedCounts,
       receiverInstanceIds, receiverInstanceChanged, expectedProcessedCount });
@@ -2301,14 +2305,15 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const receiverInstanceChanged = receiverInstanceIds.every((value) => typeof value === 'string' && value.length > 0) &&
       receiverInstanceIds[0] !== receiverInstanceIds[1];
     const retryHttpStatuses = retries.map((response) => response.status);
+    const expectedFirstAttemptOutcome = 'transport_error';
     reports.push({ scenario: options.parallelCrashRecoveryRetries === undefined ?
       'crash_before_commit_retry' : 'crash_before_commit_parallel_retries',
-      passed: firstAttemptOutcome === 'transport_error' &&
+      passed: firstAttemptOutcome === expectedFirstAttemptOutcome &&
         retryHttpStatuses.every((status) => status === options.successStatus) &&
         replay.status === options.successStatus &&
         observedCounts.every((count, index) => count === expectedCounts[index]) &&
         receiverInstanceChanged,
-      firstAttemptOutcome, retryHttpStatus: retryHttpStatuses[0], retryHttpStatuses,
+      firstAttemptOutcome, expectedFirstAttemptOutcome, retryHttpStatus: retryHttpStatuses[0], retryHttpStatuses,
       replayHttpStatus: replay.status,
       observedCounts, expectedCounts, receiverInstanceIds, receiverInstanceChanged, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
@@ -2869,11 +2874,12 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const httpStatuses = [retry.status, replay.status];
     const observedCounts = [afterAbort, afterRetry, afterReplay];
     const expectedCounts = [expectedCount, expectedProcessedCount, expectedProcessedCount];
+    const expectedFirstAttemptOutcome = 'transport_error';
     reports.push({ scenario: 'partial_body_upload_abort_retry',
-      passed: firstAttemptOutcome === 'transport_error' &&
+      passed: firstAttemptOutcome === expectedFirstAttemptOutcome &&
         httpStatuses.every((status) => status === options.successStatus) &&
         observedCounts.every((count, index) => count === expectedCounts[index]),
-      firstAttemptOutcome, httpStatuses, observedCounts, expectedCounts, expectedProcessedCount });
+      firstAttemptOutcome, expectedFirstAttemptOutcome, httpStatuses, observedCounts, expectedCounts, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
 
@@ -2902,11 +2908,12 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const httpStatuses = [retry.status, replay.status];
     const observedCounts = [afterAbort, afterRetry, afterReplay];
     const expectedCounts = [expectedCount, expectedProcessedCount, expectedProcessedCount];
+    const expectedFirstAttemptOutcome = 'transport_error';
     reports.push({ scenario: 'aborted_chunked_upload_retry',
-      passed: firstAttemptOutcome === 'transport_error' &&
+      passed: firstAttemptOutcome === expectedFirstAttemptOutcome &&
         httpStatuses.every((status) => status === options.successStatus) &&
         observedCounts.every((count, index) => count === expectedCounts[index]),
-      firstAttemptOutcome, httpStatuses, observedCounts, expectedCounts, expectedProcessedCount });
+      firstAttemptOutcome, expectedFirstAttemptOutcome, httpStatuses, observedCounts, expectedCounts, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
 
