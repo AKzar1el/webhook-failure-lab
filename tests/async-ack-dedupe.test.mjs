@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { runLab } from '../src/run.mjs';
 import { startMock } from '../src/mock.mjs';
+import { toJunit } from '../src/junit.mjs';
+import { toSarif } from '../src/sarif.mjs';
 
 const secret = 'whsec_' + randomBytes(32).toString('base64');
 const execFileAsync = promisify(execFile);
@@ -27,6 +29,7 @@ test('202 accepted duplicate deliveries result in one delayed observed effect', 
     const probe = result.scenarios.at(-1);
     assert.equal(probe.scenario, 'async_ack_dedupe');
     assert.deepEqual(probe.httpStatuses, [202, 202, 202]);
+    assert.deepEqual(probe.expectedHttpStatuses, [202, 202, 202]);
     assert.deepEqual(probe.observedCounts, [2, 2]);
     assert.deepEqual(probe.expectedCounts, [2, 2]);
   });
@@ -73,7 +76,12 @@ test('receiver without opt-in async adapter cannot claim a 202 contract', async 
   await withReceiver({ supportAsyncAck: false }, async (config) => {
     const result = await runLab({ ...config, ...option }, { secret });
     assert.equal(result.success, false);
-    assert.equal(result.scenarios.at(-1).httpStatuses[0], 200);
+    const probe = result.scenarios.at(-1);
+    assert.equal(probe.httpStatuses[0], 200);
+    assert.deepEqual(probe.expectedHttpStatuses, [202, 202, 202]);
+    assert.match(toJunit(result), /&quot;expectedHttpStatuses&quot;:\[202,202,202\]/);
+    assert.match(toSarif(result).runs[0].results.at(-1).message.text,
+      /"expectedHttpStatuses":\[202,202,202\]/);
   });
 });
 

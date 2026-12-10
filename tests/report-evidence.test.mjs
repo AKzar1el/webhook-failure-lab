@@ -36,6 +36,16 @@ test('CI evidence excludes impossible HTTP statuses without losing valid observa
   assert.deepEqual(evidenceFor(valid), valid);
 });
 
+test('CI evidence retains only dense bounded expected HTTP status arrays', () => {
+  const expectedHttpStatuses = [202, 202, 202];
+  expectedHttpStatuses.toJSON = () => 'PRIVATE_STATUS';
+  assert.deepEqual(evidenceFor({ expectedHttpStatuses }), { expectedHttpStatuses: [202, 202, 202] });
+  for (const invalid of [[202, , 202], [99], [600], [true], ['202'],
+    Array(17).fill(202), '202', null]) {
+    assert.deepEqual(evidenceFor({ expectedHttpStatuses: invalid }), {});
+  }
+});
+
 test('CI evidence never exports a field with the wrong primitive type', () => {
   const report = {
     httpStatus: true,

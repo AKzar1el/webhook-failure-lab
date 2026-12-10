@@ -2840,11 +2840,12 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const expectedProcessedCount = expectedCount + 1;
     const httpStatuses = [first.status, duplicate.status, replay.status];
     const observedCounts = [afterSettlement, afterReplay];
+    const expectedHttpStatuses = [202, 202, 202];
     const expectedCounts = [expectedProcessedCount, expectedProcessedCount];
     reports.push({ scenario: 'async_ack_dedupe',
-      passed: httpStatuses.every((status) => status === 202) &&
+      passed: httpStatuses.every((status, index) => status === expectedHttpStatuses[index]) &&
         observedCounts.every((count, index) => count === expectedCounts[index]),
-      httpStatuses, observedCounts, expectedCounts, expectedProcessedCount });
+      httpStatuses, expectedHttpStatuses, observedCounts, expectedCounts, expectedProcessedCount });
     expectedCount = expectedProcessedCount;
   }
 
