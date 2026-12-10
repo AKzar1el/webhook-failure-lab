@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { runLab } from '../src/run.mjs';
 import { startMock } from '../src/mock.mjs';
+import { toJunit } from '../src/junit.mjs';
+import { toSarif } from '../src/sarif.mjs';
 
 const execFileAsync = promisify(execFile);
 const secret = `whsec_${randomBytes(32).toString('base64')}`;
@@ -26,7 +28,9 @@ test('signed gzip inflation exceeding 1024 bytes is rejected before a corrected 
     const report = result.scenarios.at(-1);
     assert.equal(report.scenario, 'oversized_gzip_retry');
     assert.deepEqual(report.httpStatuses, [413, 200, 200]);
+    assert.deepEqual(report.expectedHttpStatuses, [413, 200, 200]);
     assert.deepEqual(report.observedCounts, [1, 2, 2]);
+    assert.deepEqual(report.expectedCounts, [1, 2, 2]);
     assert.equal(report.expectedProcessedCount, 2);
     assert.equal(report.compressedBodyBelowLimit, true);
     assert.equal(report.inflatedBodyExceedsLimit, true);
@@ -46,8 +50,17 @@ test('detects a rejected gzip delivery that poisons the idempotency record', asy
   await withReceiver({ unsafeCacheOversizedGzip: true }, async (config) => {
     const result = await runLab({ ...config, rejectOversizedGzipRetry: true }, { secret });
     assert.equal(result.success, false);
-    assert.deepEqual(result.scenarios.at(-1).httpStatuses, [413, 200, 200]);
-    assert.deepEqual(result.scenarios.at(-1).observedCounts, [1, 1, 1]);
+    const report = result.scenarios.at(-1);
+    assert.deepEqual(report.httpStatuses, [413, 200, 200]);
+    assert.deepEqual(report.observedCounts, [1, 1, 1]);
+    assert.deepEqual(report.expectedHttpStatuses, [413, 200, 200]);
+    assert.deepEqual(report.expectedCounts, [1, 2, 2]);
+    assert.match(toJunit(result), /&quot;expectedHttpStatuses&quot;:\[413,200,200\]/);
+    assert.match(toJunit(result), /&quot;expectedCounts&quot;:\[1,2,2\]/);
+    const findings = toSarif(result).runs[0].results;
+    assert.equal(findings.length, 1);
+    assert.match(findings[0].message.text, /"expectedHttpStatuses":\[413,200,200\]/);
+    assert.match(findings[0].message.text, /"expectedCounts":\[1,2,2\]/);
   });
 });
 
@@ -88,6 +101,7 @@ test('gzip inflation cap composes with ordinary signed oversized-body rejection'
     assert.deepEqual(result.scenarios.slice(-2).map((x) => x.scenario),
       ['oversized_signed_payload_retry', 'oversized_gzip_retry']);
     assert.deepEqual(result.scenarios.at(-1).observedCounts, [2, 3, 3]);
+    assert.deepEqual(result.scenarios.at(-1).expectedCounts, [2, 3, 3]);
   });
 });
 
@@ -103,6 +117,8 @@ test('CLI exposes gzip inflation cap verdict without leaking signing material', 
       assert.equal(report.success, true);
       assert.equal(report.scenarios.at(-1).scenario, 'oversized_gzip_retry');
       assert.deepEqual(report.scenarios.at(-1).observedCounts, [1, 2, 2]);
+      assert.deepEqual(report.scenarios.at(-1).expectedHttpStatuses, [413, 200, 200]);
+      assert.deepEqual(report.scenarios.at(-1).expectedCounts, [1, 2, 2]);
       assert.ok(!stdout.includes(secret));
       assert.ok(!stderr.includes(secret));
       assert.ok(!stdout.includes('webhook-signature'));

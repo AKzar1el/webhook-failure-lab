@@ -1609,14 +1609,13 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     const expectedProcessedCount = expectedCount + 1;
     const httpStatuses = [invalid.status, corrected.status, replay.status];
     const observedCounts = [afterInvalid, afterCorrected, afterReplay];
+    const expectedHttpStatuses = [413, options.successStatus, options.successStatus];
+    const expectedCounts = [expectedCount, expectedProcessedCount, expectedProcessedCount];
     reports.push({ scenario: 'oversized_gzip_retry',
       passed: compressedBodyBelowLimit && inflatedBodyExceedsLimit &&
-        httpStatuses[0] === 413 && httpStatuses[1] === options.successStatus &&
-        httpStatuses[2] === options.successStatus &&
-        observedCounts[0] === expectedCount &&
-        observedCounts[1] === expectedProcessedCount &&
-        observedCounts[2] === expectedProcessedCount,
-      httpStatuses, observedCounts, expectedProcessedCount,
+        httpStatuses.every((status, index) => status === expectedHttpStatuses[index]) &&
+        observedCounts.every((count, index) => count === expectedCounts[index]),
+      httpStatuses, expectedHttpStatuses, observedCounts, expectedCounts, expectedProcessedCount,
       compressedBodyBelowLimit, inflatedBodyExceedsLimit });
     expectedCount = expectedProcessedCount;
   }
