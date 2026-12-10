@@ -104,6 +104,12 @@ node bin/wfl.mjs check-config lab.json
 
 This uses the real CLI's config parser, loopback URL restrictions, signing-key
 checks and option/controller requirements, but makes **no HTTP requests**.
+Both `check-config` and `run` reject unknown top-level configuration fields,
+including misspelled scenario options. Use the exact, case-sensitive option
+names documented here; a typo must not silently omit a CI check. Custom
+annotations may be kept under the optional `metadata` field, which is ignored
+by the runner and does not enable any scenarios. Unknown field names and values
+are not echoed in diagnostics.
 It exits 0 with `{"configurationValid":true,"receiverVerified":false}` or
 exits 2 with a diagnostic on stderr and no stdout. It never echoes key values
 or target URLs. No receiver needs to be running, so CI can fail fast on

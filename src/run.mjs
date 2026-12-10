@@ -673,8 +673,14 @@ function checkOptions(config, secret, previousSecret, retiredSecret, tenantBSecr
 
 // Validate the full input contract before any receiver request or process-controller call.
 export function validateLabConfig(config, { secret, previousSecret, retiredSecret, tenantBSecret,
-  restartReceiver, recoverReceiver, advanceReceiverTime } = {}) {
+  restartReceiver, recoverReceiver, advanceReceiverTime, strictConfigFields = false } = {}) {
   const options = checkOptions(config, secret, previousSecret, retiredSecret, tenantBSecret);
+  // The validated snapshot contains every recognized execution option, even
+  // when omitted. Preserve the existing ignored metadata extension point.
+  if (strictConfigFields && Object.keys(config).some(field =>
+    field !== 'metadata' && !Object.hasOwn(options, field))) {
+    throw new TypeError('Unknown configuration field; use exact option names from README.md');
+  }
   if (options.restartAfterCommit && typeof restartReceiver !== 'function') {
     throw new TypeError('restartReceiver must be a local process-controller function');
   }
@@ -689,10 +695,10 @@ export function validateLabConfig(config, { secret, previousSecret, retiredSecre
 }
 
 export async function runLab(config, { secret, previousSecret, retiredSecret, tenantBSecret,
-  restartReceiver, recoverReceiver, advanceReceiverTime, request: transport = fetch,
+  restartReceiver, recoverReceiver, advanceReceiverTime, strictConfigFields = false, request: transport = fetch,
   clock = () => Math.floor(Date.now() / 1000) } = {}) {
   const options = validateLabConfig(config, { secret, previousSecret, retiredSecret, tenantBSecret,
-    restartReceiver, recoverReceiver, advanceReceiverTime });
+    restartReceiver, recoverReceiver, advanceReceiverTime, strictConfigFields });
   const reports = [];
   const timeout = () => AbortSignal.timeout(options.timeoutMs);
   const request = async (target, init) => {

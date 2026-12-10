@@ -36,7 +36,7 @@ async function main() {
     uniqueTopLevelFields(configText, 'Configuration must have unique top-level fields');
     const credentials = { secret: process.env.WFL_SECRET,
       previousSecret: process.env.WFL_PREVIOUS_SECRET, retiredSecret: process.env.WFL_RETIRED_SECRET,
-      tenantBSecret: process.env.WFL_TENANT_B_SECRET };
+      tenantBSecret: process.env.WFL_TENANT_B_SECRET, strictConfigFields: true };
     if (checking) {
       validateLabConfig(config, credentials);
       console.log(JSON.stringify({ configurationValid: true, receiverVerified: false }));
