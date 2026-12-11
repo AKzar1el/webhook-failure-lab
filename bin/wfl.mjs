@@ -2,17 +2,19 @@
 import { readFile } from 'node:fs/promises';
 import { uniqueTopLevelFields } from '../src/json-fields.mjs';
 import { runLab, validateLabConfig } from '../src/run.mjs';
+import { planScenarios } from '../src/scenario-plan.mjs';
 import { toSarif, toSarifExecutionError } from '../src/sarif.mjs';
 import { toJunit, toJunitExecutionError } from '../src/junit.mjs';
 
 async function main() {
   const args = process.argv.slice(2);
-  const checking = args[0] === 'check-config' && args.length === 2;
+  const planning = args[0] === 'check-config' && args.length === 3 && args[2] === '--plan';
+  const checking = args[0] === 'check-config' && (args.length === 2 || planning);
   const format = args.length === 2 ? 'json'
     : args.length === 4 && args[2] === '--format' ? args[3] : null;
   if (!args[1] || (!checking && (args[0] !== 'run' || !['json', 'sarif', 'junit'].includes(format)))) {
     console.error('Usage: webhook-failure-lab run local-config.json [--format json|sarif|junit]\n' +
-      '       webhook-failure-lab check-config local-config.json');
+      '       webhook-failure-lab check-config local-config.json [--plan]');
     return 2;
   }
   try {
@@ -38,8 +40,9 @@ async function main() {
       previousSecret: process.env.WFL_PREVIOUS_SECRET, retiredSecret: process.env.WFL_RETIRED_SECRET,
       tenantBSecret: process.env.WFL_TENANT_B_SECRET, strictConfigFields: true };
     if (checking) {
-      validateLabConfig(config, credentials);
-      console.log(JSON.stringify({ configurationValid: true, receiverVerified: false }));
+      const options = validateLabConfig(config, credentials);
+      console.log(JSON.stringify({ configurationValid: true, receiverVerified: false,
+        ...(planning ? { plannedScenarios: planScenarios(options) } : {}) }));
       return 0;
     }
     const result = await runLab(config, credentials);

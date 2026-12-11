@@ -4,6 +4,7 @@ import { gzipSync } from 'node:zlib';
 import { uniqueTopLevelFields } from './json-fields.mjs';
 import { requireLoopbackUrl } from './loopback.mjs';
 import { keyFromSecret, sign } from './standard.mjs';
+import { planScenarios } from './scenario-plan.mjs';
 
 const DEFAULT_TIMEOUT_MS = 3000;
 const MAX_OBSERVER_RESPONSE_BYTES = 64 * 1024;
@@ -3008,7 +3009,12 @@ export async function runLab(config, { secret, previousSecret, retiredSecret, te
     expectedCount = expectedProcessedCount;
   }
 
+  const coverage = reports.map((report) => report.scenario);
+  const planned = planScenarios(options);
+  if (coverage.length !== planned.length || coverage.some((id, i) => id !== planned[i])) {
+    throw new Error('Internal scenario plan mismatch');
+  }
   return { success: reports.every((r) => r.passed), scenarios: reports,
-    coverage: reports.map((report) => report.scenario),
+    coverage,
     caveat: 'processedCount is a user-provided observer, not independently proven business-side-effect correctness' };
 }
