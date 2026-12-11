@@ -16,6 +16,80 @@ const environment = { ...process.env, WFL_SECRET: secret,
 const invoke = (command, path, env = {}, extra = []) => exec(process.execPath,
   ['bin/wfl.mjs', command, path, ...extra], { env: { ...environment, ...env } });
 
+const invokeStdin = (command, input, extra = []) => {
+  const pending = exec(process.execPath, ['bin/wfl.mjs', command, '-', ...extra],
+    { env: environment, timeout: 10000 });
+  pending.child.stdin.on('error', error => {
+    if (error.code !== 'EPIPE' && error.code !== 'ERR_STREAM_DESTROYED') throw error;
+  });
+  pending.child.stdin.end(input);
+  return pending;
+};
+
+test('piped configuration uses the same offline plan and validation without receiver traffic', async () => {
+  let requests = 0;
+  const server = createServer((_request, response) => {
+    requests++;
+    response.writeHead(503).end();
+  });
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = 'http://127.0.0.1:' + server.address().port;
+    const config = { endpoint: base + '/webhook', observer: base + '/state',
+      concurrentDuplicateDeliveries: 2 };
+    const input = '\uFEFF' + JSON.stringify(config);
+    const { stdout, stderr } = await invokeStdin('check-config', input,
+      ['--plan', '--require-scenario', 'concurrent_duplicate_delivery']);
+    assert.deepEqual(JSON.parse(stdout), { configurationValid: true, receiverVerified: false,
+      plannedScenarios: ['valid_delivery', 'duplicate_delivery', 'tampered_body',
+        'stale_timestamp', 'concurrent_duplicate_delivery'] });
+    assert.equal(stderr, '');
+    assert.equal(requests, 0);
+
+    const marker = 'PRIVATE_STDIN_MARKER';
+    for (const [raw, expected] of [
+      ['', /not valid JSON/],
+      [marker, /not valid JSON/],
+      [Buffer.from([0xff]), /UTF-8/i],
+      ['{"endpoint":"' + marker + '",' + JSON.stringify(config).slice(1), /unique top-level fields/],
+      [JSON.stringify({ ...config, endpoint: 'https://example.invalid/' + marker }), /loopback URL/],
+      [JSON.stringify({ ...config, [marker]: secret }), /Unknown configuration field/],
+      [' '.repeat(1024 * 1024 + 1), /stdin.*1 MiB/i],
+    ]) {
+      for (const command of ['check-config', 'run']) {
+        await assert.rejects(invokeStdin(command, raw), error => {
+          assert.equal(error.code, 2);
+          assert.equal(error.stdout, '');
+          assert.match(error.stderr, expected);
+          assert.ok(!error.stderr.includes(marker));
+          assert.ok(!error.stderr.includes(secret));
+          return true;
+        });
+      }
+    }
+    for (const format of ['junit', 'sarif']) {
+      await assert.rejects(invokeStdin('run', input,
+        ['--format', format, '--require-scenario', 'retry_after_rate_limit']), error => {
+        assert.equal(error.code, 2);
+        assert.match(error.stderr, /Required scenario is not enabled/);
+        if (format === 'junit') {
+          assert.match(error.stdout, /<testsuites tests="1" failures="0" errors="1">/);
+        } else {
+          const run = JSON.parse(error.stdout).runs[0];
+          assert.equal(run.invocations[0].executionSuccessful, false);
+          assert.deepEqual(run.results, []);
+        }
+        assert.ok(!error.stdout.includes(base));
+        assert.ok(!error.stdout.includes(secret));
+        return true;
+      });
+    }
+    assert.equal(requests, 0);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
 test('check-config validates inputs without contacting an active receiver', async () => {
   let requests = 0;
   const server = createServer((_request, response) => {
