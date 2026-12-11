@@ -4,9 +4,14 @@ import { keyFromSecret, verify } from '../src/standard.mjs';
 // Minimal development-only consumer, independent of the lab's fault mock.
 // Replace this in-memory effect store with your application's committed effect
 // and expose only a development observer. Never deploy this example.
-export async function startExampleReceiver({ secret, deduplicate = true }) {
+export async function startExampleReceiver({ secret, deduplicate = true,
+  clock = () => Math.floor(Date.now() / 1000), dedupeRetentionSeconds = Infinity }) {
   keyFromSecret(secret);
-  const seen = new Set();
+  if (dedupeRetentionSeconds !== Infinity &&
+      (!Number.isSafeInteger(dedupeRetentionSeconds) || dedupeRetentionSeconds < 1)) {
+    throw new TypeError('Example retention must be a positive integer');
+  }
+  const seen = new Map();
   const effects = [];
   const server = createServer({ requestTimeout: 5000 }, async (request, response) => {
     if (request.method === 'GET' && request.url === '/state') {
@@ -38,7 +43,9 @@ export async function startExampleReceiver({ secret, deduplicate = true }) {
       const id = singleHeader('webhook-id');
       const timestamp = singleHeader('webhook-timestamp');
       const signature = singleHeader('webhook-signature');
-      if (!verify({ secret, id, timestamp, body, signature })) {
+      const now = clock();
+      if (!Number.isSafeInteger(now) || now < 0 ||
+          !verify({ secret, id, timestamp, body, signature, now })) {
         response.writeHead(401).end();
         return;
       }
@@ -57,9 +64,10 @@ export async function startExampleReceiver({ secret, deduplicate = true }) {
       // Authentication and validation happen before deduplication. No await
       // between the in-memory effect and its dedupe marker in this example.
       // deduplicate=false intentionally reproduces a duplicate-commit bug.
-      if (!deduplicate || !seen.has(id)) {
+      const committedAt = seen.get(id);
+      if (!deduplicate || committedAt === undefined || now - committedAt >= dedupeRetentionSeconds) {
         effects.push({ eventId: id, resourceId: event.data.id });
-        seen.add(id);
+        seen.set(id, now);
       }
       response.writeHead(200).end();
     } catch {
