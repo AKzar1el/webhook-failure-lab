@@ -78,3 +78,16 @@ export function planScenarios(options) {
   }
   return planned;
 }
+
+const knownScenarios = new Set([...baseline, ...optional.flatMap(([, ...ids]) => ids)]);
+
+export class ScenarioRequirementError extends Error {}
+
+export function requireScenarios(planned, required) {
+  const enabled = new Set(planned);
+  for (const id of required) {
+    // Unknown argument values may contain private data; never echo them.
+    if (!knownScenarios.has(id)) throw new ScenarioRequirementError('Unknown required scenario ID; use a stable report scenario ID');
+    if (!enabled.has(id)) throw new ScenarioRequirementError(`Required scenario is not enabled: ${id}`);
+  }
+}

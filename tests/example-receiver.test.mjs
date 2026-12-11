@@ -34,7 +34,7 @@ for (const deduplicate of [true, false]) {
       const preflight = await run('check-config', configPath);
       assert.deepEqual(JSON.parse(preflight.stdout),
         { configurationValid: true, receiverVerified: false });
-      const result = await run('run', configPath).then(
+      const result = await run('run', configPath, '--require-scenario', 'duplicate_delivery').then(
         ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
         ({ code, stdout, stderr }) => ({ code, stdout, stderr }));
       assert.equal(result.code, deduplicate ? 0 : 1);
