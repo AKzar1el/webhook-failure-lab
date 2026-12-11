@@ -91,8 +91,7 @@ Only `retry_after_committed_503` fails and the command exits 1. Its SARIF
 finding is `WFL_RETRY_AFTER_COMMITTED_503`; a JUnit report records one failure.
 In CI, retain the report even on a nonzero exit; do not treat exit 2 as a
 receiver failure. This offline demonstration is not a retry scheduler or
-proof of external business effects. `--retry-matrix`, `--timeouts`, and
-`--lost-ack` cannot be combined with each other or `--concurrency`.
+proof of external business effects. Only one demo mode may be selected at a time.
 
 To reproduce concurrency failures that HTTP success statuses alone cannot reveal:
 
@@ -114,6 +113,30 @@ count 3; the other five checks pass. Exit 1 and the SARIF/JUnit failure identify
 the lost effects even though all HTTP statuses look successful. This is a
 bounded synthetic loopback demonstration, not a load test or proof of durable
 exactly-once processing. Keep the report and the exit code in CI.
+
+To compare authenticated delivery-ID conflicts with tampered payloads:
+
+```sh
+node scripts/demo.mjs --identity-conflicts
+node scripts/demo.mjs --identity-conflicts --broken --format junit > identity-conflicts.xml
+node scripts/demo.mjs --identity-conflicts --broken --format sarif > identity-conflicts.sarif
+```
+
+The healthy run passes seven checks: four baseline contracts and three
+delivery-ID conflict contracts. Two concurrently delivered, independently signed
+payloads sharing one ID must return HTTP 200 and 409 (either may win) and
+commit exactly one observed effect. An exact replay of a sequential delivery
+must return 200 without another effect; a differently signed body with the
+same ID must return 409. A changed body reusing the original signature must
+instead fail authentication (401 in the mock), not reveal a stored-ID conflict.
+
+The broken receiver checks the stored payload before authenticating the
+changed bytes. It returns 409 instead of 401, despite leaving the observed
+count unchanged at 4. Only `unauthenticated_event_id_collision` fails; the
+command exits 1 and identifies the failure in JSON, JUnit and SARIF.
+All three conflict scenarios are required so CI cannot silently omit them.
+This tests a declared local receiver contract using synthetic signed bytes,
+not universal provider behavior or unobserved external effects.
 
 ## Integrate a local receiver
 
