@@ -1048,6 +1048,28 @@ controller is also detected. The JSON CLI intentionally cannot control a
 receiver's clock: configuring this option there fails before any requests.
 Run this test separately from the process restart and crash checks.
 
+Try the [copy-ready synthetic-clock example](examples/retention-window.mjs):
+
+```sh
+node examples/retention-window.mjs
+node examples/retention-window.mjs --broken --format junit > retention.xml
+node examples/retention-window.mjs --broken --format sarif > retention.sarif
+```
+
+The independent loopback receiver uses a 60-second deduplication window and
+the runner advances only its synthetic clock, with no real five-minute wait.
+The healthy run passes all five checks: the retention probe receives
+`[200, 200, 401]` and observes counts `[2, 2, 2]` at the original delivery,
+the 59-second replay and the stale 301-second replay. Broken mode expires
+the key at 58 seconds, so the same HTTP statuses conceal a duplicate effect:
+counts become `[2, 3, 3]`. Only `retention_boundary_stale_replay` fails.
+JSON, JUnit and SARIF preserve the verdict; exit 0 means success, 1 means a
+failed contract, and 2 means the example could not complete.
+
+Copy the `clock` and `advanceReceiverTime` pattern into a disposable local
+test receiver. This in-memory example neither changes system time nor proves
+durable retention across a process restart.
+
 This tests **protection inside a stated retention window and stale-signature
 rejection after it**, not whether a receiver must reprocess events after its
 retention window. Longer deduplication retention is permissible; an event
