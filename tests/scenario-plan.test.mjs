@@ -7,12 +7,60 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { startMock } from '../src/mock.mjs';
+import { validateLabConfig } from '../src/run.mjs';
+import { planScenarios, requireScenarios } from '../src/scenario-plan.mjs';
 
 const exec = promisify(execFile);
 const secret = 'whsec_' + Buffer.alloc(32, 1).toString('base64');
 const previous = 'whsec_' + Buffer.alloc(32, 2).toString('base64');
 const retired = 'whsec_' + Buffer.alloc(32, 3).toString('base64');
 const baseCoverage = ['valid_delivery', 'duplicate_delivery', 'tampered_body', 'stale_timestamp'];
+
+test('offline catalog discovers stable IDs and individually valid enabling configuration', async () => {
+  const env = {};
+  if (process.platform === 'win32' && process.env.SystemRoot) env.SystemRoot = process.env.SystemRoot;
+  const cli = (...args) => exec(process.execPath, ['bin/wfl.mjs', ...args], { env, timeout: 15000 });
+  const { stdout, stderr } = await cli('list-scenarios');
+  assert.equal(stderr, '');
+  const { scenarios } = JSON.parse(stdout);
+  assert.deepEqual(scenarios.slice(0, 4), baseCoverage.map(id => ({ id, configuration: {} })));
+  const ids = scenarios.map(scenario => scenario.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(ids.length > 60);
+  assert.doesNotThrow(() => requireScenarios(ids, ids));
+  const byId = new Map(scenarios.map(scenario => [scenario.id, scenario]));
+  assert.deepEqual(byId.get('concurrent_duplicate_delivery').configuration, { concurrentDuplicateDeliveries: 2 });
+  assert.deepEqual(byId.get('secret_rotation_grace_and_retirement').additionalSecrets,
+    ['WFL_PREVIOUS_SECRET', 'WFL_RETIRED_SECRET']);
+  assert.deepEqual(byId.get('tenant_scoped_signed_event_ids').additionalSecrets, ['WFL_TENANT_B_SECRET']);
+  assert.deepEqual(byId.get('crash_after_persist_parallel_retries'), {
+    id: 'crash_after_persist_parallel_retries',
+    configuration: { crashAfterPersist: true, parallelCrashRecoveryRetries: 2 },
+    controller: 'recoverReceiver',
+  });
+  assert.equal(byId.get('restart_preserves_idempotency').controller, 'restartReceiver');
+  assert.equal(byId.get('retention_boundary_stale_replay').controller, 'advanceReceiverTime');
+
+  // Validate each independent fragment without starting a receiver or invoking a controller.
+  const config = { endpoint: 'http://127.0.0.1:1/webhook', observer: 'http://127.0.0.1:1/state' };
+  const tenantBSecret = 'whsec_' + Buffer.alloc(32, 4).toString('base64');
+  const credentials = { secret, previousSecret: previous, retiredSecret: retired, tenantBSecret,
+    strictConfigFields: true };
+  for (const { id, configuration, controller, additionalSecrets = [] } of scenarios) {
+    const keys = { secret, strictConfigFields: true };
+    if (additionalSecrets.includes('WFL_PREVIOUS_SECRET')) keys.previousSecret = previous;
+    if (additionalSecrets.includes('WFL_RETIRED_SECRET')) keys.retiredSecret = retired;
+    if (additionalSecrets.includes('WFL_TENANT_B_SECRET')) keys.tenantBSecret = tenantBSecret;
+    if (controller) keys[controller] = () => { throw new Error('Controller must not run'); };
+    const options = validateLabConfig({ ...config, ...configuration }, keys);
+    assert.deepEqual(planScenarios(options), baseCoverage.includes(id) ? baseCoverage : [...baseCoverage, id], id);
+    if (controller) assert.throws(() => validateLabConfig({ ...config, ...configuration }, credentials));
+  }
+  assert.doesNotMatch(stdout, /whsec_|127\.0\.0\.1/);
+  for (const args of [['list-scenarios', 'lab.json'], ['list-scenarios', '--plan']]) {
+    await assert.rejects(cli(...args), error => error.code === 2 && error.stdout === '');
+  }
+});
 
 test('offline plan lists only enabled scenarios, in actual execution order', async () => {
   const receiver = await startMock({ secret, previousSecret: previous, retiredSecret: retired });
