@@ -170,6 +170,20 @@ report-format flag and does not verify connectivity, signing-key agreement,
 observer behavior or any receiver contract. Run the regular `run` command
 after the receiver is ready.
 
+To audit the exact scenario IDs that a CI configuration enables without
+starting the receiver, add the optional plan flag:
+
+```sh
+node bin/wfl.mjs check-config lab.json --plan
+```
+
+The JSON response additionally includes `plannedScenarios`, in execution
+order. It contains the four baseline checks and only the enabled optional
+checks. Compare this list to the `coverage` array from a completed JSON
+run to verify that the intended test suite executed. A valid plan does not
+establish receiver correctness; invalid configurations still exit 2 without
+printing a plan. The default preflight response is unchanged.
+
 ### Optional unsigned replay of a cached event ID
 
 Add `"rejectUnsignedCachedDuplicate": true` when a local receiver must authenticate
