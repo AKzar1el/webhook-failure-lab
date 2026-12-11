@@ -288,3 +288,64 @@ test('concurrency demo rejects repeated and conflicting modes', async () => {
     });
   }
 });
+
+test('identity conflict demo distinguishes authenticated conflicts from tampering', async () => {
+  const { stdout, stderr } = await demo(['--identity-conflicts']);
+  const report = JSON.parse(stdout);
+  assert.equal(report.success, true);
+  assert.equal(report.scenarios.length, 7);
+  assert.ok(report.scenarios.every(({ passed }) => passed));
+  const [race, sequential, unauthenticated] = report.scenarios.slice(-3);
+  assert.equal(race.scenario, 'concurrent_signed_event_id_collision');
+  assert.deepEqual(race.httpStatuses, [200, 409]);
+  assert.equal(race.observedProcessedCount, 2);
+  assert.equal(sequential.scenario, 'signed_event_id_payload_conflict');
+  assert.deepEqual(sequential.httpStatuses, [200, 200, 409]);
+  assert.deepEqual(sequential.observedCounts, [3, 3, 3]);
+  assert.equal(unauthenticated.scenario, 'unauthenticated_event_id_collision');
+  assert.deepEqual(unauthenticated.httpStatuses, [200, 401]);
+  assert.deepEqual(unauthenticated.observedCounts, [4, 4]);
+  assert.doesNotMatch(stdout + stderr, /whsec_|webhook-signature|127\.0\.0\.1/);
+});
+
+test('broken identity conflict demo catches authentication-order failure in every format', async () => {
+  for (const format of ['json', 'junit', 'sarif']) {
+    await assert.rejects(demo(['--identity-conflicts', '--broken', '--format', format]), error => {
+      assert.equal(error.code, 1);
+      if (format === 'json') {
+        const report = JSON.parse(error.stdout);
+        assert.equal(report.success, false);
+        assert.equal(report.scenarios.length, 7);
+        const failed = report.scenarios.filter(({ passed }) => !passed);
+        assert.equal(failed.length, 1);
+        assert.equal(failed[0].scenario, 'unauthenticated_event_id_collision');
+        assert.deepEqual(failed[0].httpStatuses, [200, 409]);
+        assert.deepEqual(failed[0].observedCounts, [4, 4]);
+        assert.equal(failed[0].expectedProcessedCount, 4);
+      } else if (format === 'junit') {
+        assert.match(error.stdout, /<testsuites tests="7" failures="1" errors="0">/);
+        assert.match(error.stdout, /name="unauthenticated_event_id_collision">\s*<failure/);
+      } else {
+        const run = JSON.parse(error.stdout).runs[0];
+        assert.equal(run.invocations[0].executionSuccessful, true);
+        assert.equal(run.results.length, 1);
+        assert.equal(run.results[0].ruleId, 'WFL_UNAUTHENTICATED_EVENT_ID_COLLISION');
+      }
+      assert.doesNotMatch(error.stdout + error.stderr, /whsec_|webhook-signature|127\.0\.0\.1/);
+      return true;
+    });
+  }
+});
+
+test('identity conflict demo rejects repeated and incompatible modes', async () => {
+  for (const args of [['--identity-conflicts', '--identity-conflicts'],
+    ...['--lost-ack', '--timeouts', '--retry-matrix', '--concurrency'].flatMap(mode =>
+      [['--identity-conflicts', mode], [mode, '--identity-conflicts']])]) {
+    await assert.rejects(demo(args), error => {
+      assert.equal(error.code, 2);
+      assert.equal(error.stdout, '');
+      assert.match(error.stderr, /Usage:/);
+      return true;
+    });
+  }
+});
