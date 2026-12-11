@@ -159,6 +159,31 @@ The mock uses an in-memory synthetic queue and the default one-second
 settlement windows. This tests observed effects within those windows, not
 durable queue persistence or external exactly-once processing.
 
+### Try real local process recovery with the programmatic API
+
+```sh
+node examples/crash-recovery.mjs
+node examples/crash-recovery.mjs --broken --format junit > recovery.xml
+node examples/crash-recovery.mjs --broken --format sarif > recovery.sarif
+```
+
+The [copy-ready example](examples/crash-recovery.mjs) uses `runLab` with a
+caller-owned `recoverReceiver` callback. Its synthetic receiver commits a count
+and deduplication key to a temporary local file, then actually exits before
+acknowledging the delivery. The controller confirms that exit, starts a new
+Node process with the same state file, and returns its loopback configuration.
+The healthy run passes all five checks: the recovery scenario observes counts
+`[1, 2, 2]` before the crash, after recovery, and after the signed retry.
+
+Broken mode persists the count but loses the deduplication key. It reports
+`[1, 2, 3]` instead, so only `crash_after_persist_before_ack` fails and the
+command exits 1. JSON, JUnit and SARIF preserve the same verdict; exit 2 means
+the example could not complete. The controller is restricted to its own
+synthetic child processes and temporary state. It is not a general CLI
+process controller, power-loss durability test, or proof of external effects.
+Use the callback pattern with your own disposable local receiver rather than
+deploying the fixture.
+
 ## Integrate a local receiver
 
 1. Run the application under test **locally** with the Standard Webhooks `whsec_` test secret from `WFL_SECRET`. Use a random synthetic key distinct from production credentials.

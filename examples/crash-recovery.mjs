@@ -1,0 +1,122 @@
+// Local-only programmatic example. Never run this controller against a deployed receiver.
+import { fork } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, unlink, rmdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runLab } from '../src/run.mjs';
+import { toJunit, toJunitExecutionError } from '../src/junit.mjs';
+import { toSarif, toSarifExecutionError } from '../src/sarif.mjs';
+
+async function within(promise, milliseconds) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Local receiver deadline exceeded')), milliseconds);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function launchReceiver(secret, statePath, loseDedupe = false) {
+  const env = { WFL_TEST_SECRET: secret, WFL_TEST_STATE_PATH: statePath,
+    WFL_TEST_CRASH_LOSE_DEDUPE: loseDedupe ? '1' : '0' };
+  if (process.platform === 'win32' && process.env.SystemRoot) {
+    env.SystemRoot = process.env.SystemRoot;
+  }
+  const child = fork(fileURLToPath(new URL('../tests/fixtures/restart-receiver.mjs', import.meta.url)),
+    [], { env, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  // Keep the child handle even if readiness fails, so cleanup can await its exit.
+  const closed = new Promise(resolve => child.once('close', (code, signal) => resolve({ code, signal })));
+  child.on('error', () => { /* Close/deadline is the bounded failure path. */ });
+  const ready = new Promise(resolve => child.once('message', resolve));
+  return { child, closed, ready };
+}
+
+async function readReady(receiver) {
+  const message = await within(Promise.race([receiver.ready, receiver.closed.then(() => null)]), 10000);
+  if (message?.type !== 'ready' || !message.config) throw new Error('Local receiver not ready');
+  return message.config;
+}
+
+async function stopReceiver(receiver) {
+  const { child, closed } = receiver;
+  if (child.exitCode === null && child.signalCode === null && child.connected) {
+    child.send({ type: 'shutdown' }, () => {});
+  }
+  try {
+    await within(closed, 4000);
+  } catch {
+    // Only the child created by this example may be terminated. Do not remove
+    // its temporary state until the process has actually stopped.
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await within(closed, 4000);
+    throw new Error('Local receiver did not stop gracefully');
+  }
+}
+
+async function verifyCrashRecovery(broken) {
+  const directory = await mkdtemp(join(tmpdir(), 'wfl-recovery-example-'));
+  const statePath = join(directory, 'durable.json');
+  const secret = `whsec_${randomBytes(32).toString('base64')}`;
+  let live;
+  try {
+    live = launchReceiver(secret, statePath, broken);
+    const config = await readReady(live);
+    // The runner never spawns or stops a process. This caller-owned controller
+    // must establish the real crash, then return the new loopback configuration.
+    const recoverReceiver = async () => {
+      const previous = live;
+      const { code, signal } = await within(previous.closed, 3000);
+      if (code !== 47 || signal !== null) throw new Error('Expected the synthetic post-persist crash');
+      live = launchReceiver(secret, statePath);
+      const recovered = await readReady(live);
+      if (live.child.pid === previous.child.pid) throw new Error('Expected a new receiver process');
+      return recovered;
+    };
+    const result = await runLab({ ...config, crashAfterPersist: true }, { secret, recoverReceiver });
+    if (!result.scenarios.some(({ scenario }) => scenario === 'crash_after_persist_before_ack')) {
+      throw new Error('Required recovery scenario was not executed');
+    }
+    return result;
+  } finally {
+    if (live) await stopReceiver(live);
+    await unlink(statePath).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    await rmdir(directory);
+  }
+}
+
+function parseArgs(args) {
+  let broken = false;
+  let format;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--broken' && !broken) broken = true;
+    else if (args[i] === '--format' && format === undefined &&
+      ['json', 'junit', 'sarif'].includes(args[i + 1])) format = args[++i];
+    else return null;
+  }
+  return { broken, format: format ?? 'json' };
+}
+
+async function main() {
+  const options = parseArgs(process.argv.slice(2));
+  if (!options) {
+    console.error('Usage: node examples/crash-recovery.mjs [--broken] [--format json|junit|sarif]');
+    return 2;
+  }
+  try {
+    const result = await verifyCrashRecovery(options.broken);
+    console.log(options.format === 'junit' ? toJunit(result) :
+      JSON.stringify(options.format === 'sarif' ? toSarif(result) : result, null, 2));
+    return result.success ? 0 : 1;
+  } catch {
+    if (options.format === 'junit') console.log(toJunitExecutionError());
+    if (options.format === 'sarif') console.log(JSON.stringify(toSarifExecutionError(), null, 2));
+    console.error('Recovery example could not complete: check local Node.js and loopback availability');
+    return 2;
+  }
+}
+
+process.exitCode = await main();
