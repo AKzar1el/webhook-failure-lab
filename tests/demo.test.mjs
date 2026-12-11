@@ -349,3 +349,59 @@ test('identity conflict demo rejects repeated and incompatible modes', async () 
     });
   }
 });
+
+test('async acknowledgement demo verifies settlement and exact replay through the actual CLI', async () => {
+  const { stdout, stderr } = await demo(['--async-ack']);
+  const report = JSON.parse(stdout);
+  assert.equal(report.success, true);
+  assert.equal(report.scenarios.length, 5);
+  assert.ok(report.scenarios.every(({ passed }) => passed));
+  const probe = report.scenarios.at(-1);
+  assert.equal(probe.scenario, 'async_ack_dedupe');
+  assert.deepEqual(probe.httpStatuses, [202, 202, 202]);
+  assert.deepEqual(probe.expectedCounts, [2, 2]);
+  assert.deepEqual(probe.observedCounts, [2, 2]);
+  assert.doesNotMatch(stdout + stderr, /whsec_|webhook-signature|127\.0\.0\.1/);
+});
+
+test('broken async acknowledgement demo exposes requeued settled work in every report format', async () => {
+  for (const format of ['json', 'junit', 'sarif']) {
+    await assert.rejects(demo(['--async-ack', '--broken', '--format', format]), error => {
+      assert.equal(error.code, 1);
+      if (format === 'json') {
+        const report = JSON.parse(error.stdout);
+        assert.equal(report.success, false);
+        assert.equal(report.scenarios.length, 5);
+        const failed = report.scenarios.filter(({ passed }) => !passed);
+        assert.equal(failed.length, 1);
+        assert.equal(failed[0].scenario, 'async_ack_dedupe');
+        assert.deepEqual(failed[0].httpStatuses, [202, 202, 202]);
+        assert.deepEqual(failed[0].expectedCounts, [2, 2]);
+        assert.deepEqual(failed[0].observedCounts, [2, 3]);
+      } else if (format === 'junit') {
+        assert.match(error.stdout, /<testsuites tests="5" failures="1" errors="0">/);
+        assert.match(error.stdout, /name="async_ack_dedupe">\s*<failure/);
+      } else {
+        const run = JSON.parse(error.stdout).runs[0];
+        assert.equal(run.invocations[0].executionSuccessful, true);
+        assert.equal(run.results.length, 1);
+        assert.equal(run.results[0].ruleId, 'WFL_ASYNC_ACK_DEDUPE');
+      }
+      assert.doesNotMatch(error.stdout + error.stderr, /whsec_|webhook-signature|127\.0\.0\.1/);
+      return true;
+    });
+  }
+});
+
+test('async acknowledgement demo rejects repeated and incompatible modes', async () => {
+  for (const args of [['--async-ack', '--async-ack'],
+    ...['--lost-ack', '--timeouts', '--retry-matrix', '--concurrency', '--identity-conflicts'].flatMap(mode =>
+      [['--async-ack', mode], [mode, '--async-ack']])]) {
+    await assert.rejects(demo(args), error => {
+      assert.equal(error.code, 2);
+      assert.equal(error.stdout, '');
+      assert.match(error.stderr, /Usage:/);
+      return true;
+    });
+  }
+});

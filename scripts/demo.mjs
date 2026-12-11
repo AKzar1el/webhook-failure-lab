@@ -13,14 +13,14 @@ async function main(args) {
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--broken' && !broken) {
       broken = true;
-    } else if (['--lost-ack', '--timeouts', '--retry-matrix', '--concurrency', '--identity-conflicts'].includes(args[i]) &&
+    } else if (['--lost-ack', '--timeouts', '--retry-matrix', '--concurrency', '--identity-conflicts', '--async-ack'].includes(args[i]) &&
         mode === undefined) {
       mode = args[i];
     } else if (args[i] === '--format' && format === undefined &&
         ['json', 'sarif', 'junit'].includes(args[i + 1])) {
       format = args[++i];
     } else {
-      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack|--timeouts|--retry-matrix|--concurrency|--identity-conflicts] [--format json|sarif|junit]');
+      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack|--timeouts|--retry-matrix|--concurrency|--identity-conflicts|--async-ack] [--format json|sarif|junit]');
       return 2;
     }
   }
@@ -30,12 +30,14 @@ async function main(args) {
   const retryMatrix = mode === '--retry-matrix';
   const concurrency = mode === '--concurrency';
   const identityConflicts = mode === '--identity-conflicts';
+  const asyncAck = mode === '--async-ack';
   const secret = `whsec_${randomBytes(32).toString('base64')}`;
-  const receiver = await startMock({ secret, dedupe: lostAck || retryMatrix || concurrency || identityConflicts || !broken,
+  const receiver = await startMock({ secret, dedupe: lostAck || retryMatrix || concurrency || identityConflicts || asyncAck || !broken,
     unsafeForgetLostAckDedupe: lostAck && broken,
     unsafeForgetCommitted503Dedupe: retryMatrix && broken,
     unsafeCoalesceDistinctEvents: concurrency && broken,
-    unsafeInspectCollisionBeforeAuth: identityConflicts && broken });
+    unsafeInspectCollisionBeforeAuth: identityConflicts && broken,
+    unsafeAsyncAckRequeueReplay: asyncAck && broken });
   let directory;
   let configWritten = false;
   try {
@@ -47,7 +49,8 @@ async function main(args) {
         retryAfterRateLimit: true, retryAfterCommittedError: true } : concurrency ?
         { ...receiver.config, concurrentDuplicateDeliveries: 4, concurrentDistinctDeliveries: 4 } : identityConflicts ?
         { ...receiver.config, concurrentConflictingEventIdPayload: true, conflictingEventIdPayload: true,
-          rejectUnauthenticatedCollision: true } : receiver.config;
+          rejectUnauthenticatedCollision: true } : asyncAck ?
+        { ...receiver.config, asyncAckDelivery: true } : receiver.config;
     await writeFile(configPath, JSON.stringify(config), { flag: 'wx' });
     configWritten = true;
     const cli = fileURLToPath(new URL('../bin/wfl.mjs', import.meta.url));
@@ -63,6 +66,7 @@ async function main(args) {
       if (identityConflicts) cliArgs.push('--require-scenario', 'concurrent_signed_event_id_collision',
         '--require-scenario', 'signed_event_id_payload_conflict',
         '--require-scenario', 'unauthenticated_event_id_collision');
+      if (asyncAck) cliArgs.push('--require-scenario', 'async_ack_dedupe');
       const child = spawn(process.execPath, cliArgs, {
         env, stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true,
       });
