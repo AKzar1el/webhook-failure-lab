@@ -6,6 +6,18 @@ import { listScenarios, planScenarios, requireScenarios, ScenarioRequirementErro
 import { toSarif, toSarifExecutionError } from '../src/sarif.mjs';
 import { toJunit, toJunitExecutionError } from '../src/junit.mjs';
 
+async function readStdinConfig() {
+  if (process.stdin.isTTY) throw new Error('Configuration stdin requires piped JSON');
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of process.stdin) {
+    length += chunk.length;
+    if (length > 1024 * 1024) throw new Error('Configuration stdin exceeds 1 MiB');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, length);
+}
+
 function parseArguments(args) {
   const [command, path, ...flags] = args;
   if (!path || !['check-config', 'run'].includes(command)) return null;
@@ -39,8 +51,8 @@ async function main() {
   }
   const parsed = parseArguments(args);
   if (!parsed) {
-    console.error('Usage: webhook-failure-lab run local-config.json [--format json|sarif|junit] [--require-scenario ID]...\n' +
-      '       webhook-failure-lab check-config local-config.json [--plan] [--require-scenario ID]...\n' +
+    console.error('Usage: webhook-failure-lab run <local-config.json|-> [--format json|sarif|junit] [--require-scenario ID]...\n' +
+      '       webhook-failure-lab check-config <local-config.json|-> [--plan] [--require-scenario ID]...\n' +
       '       webhook-failure-lab list-scenarios');
     return 2;
   }
@@ -48,7 +60,7 @@ async function main() {
   try {
     // Reject invalid bytes rather than silently changing configured URL paths or queries.
     // TextDecoder strips a leading UTF-8 BOM by default.
-    const bytes = await readFile(path).catch(error => {
+    const bytes = path === '-' ? await readStdinConfig() : await readFile(path).catch(error => {
       if (checking) throw new Error('Cannot read local configuration file');
       throw error;
     });

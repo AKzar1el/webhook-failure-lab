@@ -175,9 +175,9 @@ itself, not the lab's internal mock.
 
 [`tests/example-receiver.test.mjs`](tests/example-receiver.test.mjs) is a
 copy-ready Node test lifecycle: generate a synthetic key, await receiver
-startup, write a temporary configuration, invoke the actual `check-config`
+startup, pipe the generated configuration directly to the actual `check-config`
 and `run` commands, assert the verdict and observed effect, then close the
-receiver and remove the temporary files. Both the healthy receiver and a
+receiver. No temporary configuration file is needed. Both the healthy receiver and a
 deliberately non-deduplicating receiver are checked. The latter must exit 1
 with expected count 1 and observed count 2 on duplicate delivery; the outer
 test passes only when the lab detects that failure.
@@ -213,6 +213,23 @@ invalid configuration before starting a service. This command accepts no
 report-format flag and does not verify connectivity, signing-key agreement,
 observer behavior or any receiver contract. Run the regular `run` command
 after the receiver is ready.
+
+Both commands accept `-` instead of a filename to read UTF-8 JSON from
+standard input (up to 1 MiB). For example, with a synthetic signing key set:
+
+```sh
+cat lab.json | node bin/wfl.mjs check-config - --plan
+cat lab.json | node bin/wfl.mjs run - --format junit
+```
+
+In PowerShell, use `Get-Content -Raw lab.json` in place of `cat lab.json`
+and ensure the pipeline uses UTF-8. CI scripts can pipe an in-memory JSON
+object directly, as the receiver example does, including dynamically assigned
+loopback ports. Close stdin after writing the JSON; no interactive prompt is
+supported. Validation, scenario requirements, report formats and exit codes
+are identical to file-based configuration. Signing keys remain environment
+variables, not configuration fields. Use `./-` to read a file literally named
+`-`.
 
 To audit the exact scenario IDs that a CI configuration enables without
 starting the receiver, add the optional plan flag:
