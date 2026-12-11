@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { uniqueTopLevelFields } from '../src/json-fields.mjs';
 import { runLab, validateLabConfig } from '../src/run.mjs';
-import { planScenarios, requireScenarios, ScenarioRequirementError } from '../src/scenario-plan.mjs';
+import { listScenarios, planScenarios, requireScenarios, ScenarioRequirementError } from '../src/scenario-plan.mjs';
 import { toSarif, toSarifExecutionError } from '../src/sarif.mjs';
 import { toJunit, toJunitExecutionError } from '../src/junit.mjs';
 
@@ -32,10 +32,16 @@ function parseArguments(args) {
 }
 
 async function main() {
-  const parsed = parseArguments(process.argv.slice(2));
+  const args = process.argv.slice(2);
+  if (args.length === 1 && args[0] === 'list-scenarios') {
+    console.log(JSON.stringify({ scenarios: listScenarios() }, null, 2));
+    return 0;
+  }
+  const parsed = parseArguments(args);
   if (!parsed) {
     console.error('Usage: webhook-failure-lab run local-config.json [--format json|sarif|junit] [--require-scenario ID]...\n' +
-      '       webhook-failure-lab check-config local-config.json [--plan] [--require-scenario ID]...');
+      '       webhook-failure-lab check-config local-config.json [--plan] [--require-scenario ID]...\n' +
+      '       webhook-failure-lab list-scenarios');
     return 2;
   }
   const { path, checking, planning, format, required } = parsed;

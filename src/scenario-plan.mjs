@@ -79,6 +79,31 @@ export function planScenarios(options) {
   return planned;
 }
 
+// Examples enable one contract at a time; the catalog never reads credentials or a config file.
+export function listScenarios() {
+  const scenarios = baseline.map(id => ({ id, configuration: {} }));
+  const sampleValues = { concurrentDuplicateDeliveries: 2, concurrentDistinctDeliveries: 2,
+    retentionWindowSeconds: 2 };
+  const controllers = { restartAfterCommit: 'restartReceiver', crashAfterPersist: 'recoverReceiver',
+    crashBeforeCommit: 'recoverReceiver', retentionWindowSeconds: 'advanceReceiverTime' };
+  for (const [option, id, parallelId] of optional) {
+    const configuration = { [option]: sampleValues[option] ?? true };
+    const controller = controllers[option];
+    const entry = { id, configuration, ...(controller ? { controller } : {}) };
+    if (option === 'secretRotation' || option === 'rejectRetiredKeyDuplicate') {
+      entry.additionalSecrets = ['WFL_PREVIOUS_SECRET', 'WFL_RETIRED_SECRET'];
+    } else if (option === 'tenantScopedEventIds') {
+      entry.additionalSecrets = ['WFL_TENANT_B_SECRET'];
+    }
+    scenarios.push(entry);
+    if (parallelId) {
+      scenarios.push({ ...entry, id: parallelId,
+        configuration: { ...configuration, parallelCrashRecoveryRetries: 2 } });
+    }
+  }
+  return scenarios;
+}
+
 const knownScenarios = new Set([...baseline, ...optional.flatMap(([, ...ids]) => ids)]);
 
 export class ScenarioRequirementError extends Error {}

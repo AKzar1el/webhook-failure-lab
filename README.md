@@ -201,6 +201,26 @@ executed checks passed, and the runner checks that coverage matches its plan.
 Exit 1 still means a receiver contract failed. The flag is optional and does not
 change the successful report schema or enable any scenario itself.
 
+Discover the available stable IDs and the configuration fragment that enables
+each one before choosing your CI requirements:
+
+```sh
+node bin/wfl.mjs list-scenarios
+```
+
+This command returns JSON with a `scenarios` array. Each entry has an `id` and
+an example `configuration` object (empty for baseline checks); numeric options
+use a valid example value. Copy the relevant fragment into your existing
+local configuration, then run `check-config --plan --require-scenario ID` to
+verify the combined configuration. Entries with `additionalSecrets` identify
+extra synthetic signing-key environment variable names, not values. Entries
+with a `controller` require the named programmatic `runLab` controller and
+cannot be enabled through the CLI; the parallel crash variants replace their
+single-retry counterparts rather than running alongside them. The fragments
+are individual examples, not a configuration to enable every check at once.
+The catalog requires no configuration file, signing key, or receiver, makes
+no HTTP requests, and does not verify receiver behavior.
+
 ### Optional unsigned replay of a cached event ID
 
 Add `"rejectUnsignedCachedDuplicate": true` when a local receiver must authenticate
