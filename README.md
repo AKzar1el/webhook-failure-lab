@@ -114,6 +114,37 @@ proof of external business effects. `--retry-matrix`, `--timeouts`, and
 
 The four initial scenarios are: valid event (count +1), **duplicate same event ID** (no extra effect), **body tampering after signing** (reject + no effect), and **signed but expired timestamp** (reject + no effect). The CLI exits 0 only if all checks pass, 1 for assertion failures, 2 for bad input/transport errors. Output is machine-readable JSON.
 
+### Copy a receiver integration into your tests or CI
+
+Run the independent, minimal consumer example (no dependencies):
+
+```sh
+node --test tests/example-receiver.test.mjs
+```
+
+[`examples/local-receiver.mjs`](examples/local-receiver.mjs) shows the receiver
+side: authenticate raw bytes, validate the synthetic event, deduplicate by
+authenticated event ID, commit an in-memory effect, and expose its count via
+the read-only observer. It binds only to an OS-assigned loopback port.
+Unlike the fault demo, this is a small example of the application integration
+itself, not the lab's internal mock.
+
+[`tests/example-receiver.test.mjs`](tests/example-receiver.test.mjs) is a
+copy-ready Node test lifecycle: generate a synthetic key, await receiver
+startup, write a temporary configuration, invoke the actual `check-config`
+and `run` commands, assert the verdict and observed effect, then close the
+receiver and remove the temporary files. Both the healthy receiver and a
+deliberately non-deduplicating receiver are checked. The latter must exit 1
+with expected count 1 and observed count 2 on duplicate delivery; the outer
+test passes only when the lab detects that failure.
+
+Replace the example's startup and shutdown with your application's local test
+lifecycle and adapt the observer to an actual committed effect. For CI report
+collection, invoke `run` with `--format junit` or `--format sarif` and preserve
+the CLI exit code. This example covers the four baseline contracts only; it
+does not establish durable or external effects, implement the optional fault
+adapters, or provide a production receiver.
+
 ### Check configuration before starting a receiver
 
 With the same synthetic `WFL_SECRET` (and any additional test keys required by
