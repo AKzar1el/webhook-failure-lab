@@ -228,3 +228,63 @@ test('retry matrix demo rejects duplicate and conflicting mode flags', async () 
     });
   }
 });
+
+test('concurrency demo distinguishes simultaneous duplicates from distinct events', async () => {
+  const { stdout, stderr } = await demo(['--concurrency']);
+  const report = JSON.parse(stdout);
+  assert.equal(report.success, true);
+  assert.equal(report.scenarios.length, 6);
+  assert.ok(report.scenarios.every(({ passed }) => passed));
+  const [duplicate, distinct] = report.scenarios.slice(-2);
+  assert.equal(duplicate.scenario, 'concurrent_duplicate_delivery');
+  assert.equal(duplicate.expectedProcessedCount, 2);
+  assert.equal(duplicate.observedProcessedCount, 2);
+  assert.deepEqual(duplicate.httpStatuses, [200, 200, 200, 200]);
+  assert.equal(distinct.scenario, 'concurrent_distinct_delivery');
+  assert.equal(distinct.expectedProcessedCount, 6);
+  assert.equal(distinct.observedProcessedCount, 6);
+  assert.deepEqual(distinct.httpStatuses, [200, 200, 200, 200]);
+  assert.doesNotMatch(stdout + stderr, /whsec_|webhook-signature|127\.0\.0\.1/);
+});
+
+test('broken concurrency demo detects silently lost distinct events in every report format', async () => {
+  for (const format of ['json', 'junit', 'sarif']) {
+    await assert.rejects(demo(['--concurrency', '--broken', '--format', format]), error => {
+      assert.equal(error.code, 1);
+      if (format === 'json') {
+        const report = JSON.parse(error.stdout);
+        assert.equal(report.success, false);
+        assert.equal(report.scenarios.length, 6);
+        const failed = report.scenarios.filter(({ passed }) => !passed);
+        assert.equal(failed.length, 1);
+        assert.equal(failed[0].scenario, 'concurrent_distinct_delivery');
+        assert.deepEqual(failed[0].httpStatuses, [200, 200, 200, 200]);
+        assert.equal(failed[0].expectedProcessedCount, 6);
+        assert.equal(failed[0].observedProcessedCount, 3);
+      } else if (format === 'junit') {
+        assert.match(error.stdout, /<testsuites tests="6" failures="1" errors="0">/);
+        assert.match(error.stdout, /name="concurrent_distinct_delivery">\s*<failure/);
+      } else {
+        const run = JSON.parse(error.stdout).runs[0];
+        assert.equal(run.invocations[0].executionSuccessful, true);
+        assert.equal(run.results.length, 1);
+        assert.equal(run.results[0].ruleId, 'WFL_CONCURRENT_DISTINCT_DELIVERY');
+      }
+      assert.doesNotMatch(error.stdout + error.stderr, /whsec_|webhook-signature|127\.0\.0\.1/);
+      return true;
+    });
+  }
+});
+
+test('concurrency demo rejects repeated and conflicting modes', async () => {
+  for (const args of [['--concurrency', '--concurrency'],
+    ...['--lost-ack', '--timeouts', '--retry-matrix'].flatMap(mode =>
+      [['--concurrency', mode], [mode, '--concurrency']])]) {
+    await assert.rejects(demo(args), error => {
+      assert.equal(error.code, 2);
+      assert.equal(error.stdout, '');
+      assert.match(error.stderr, /Usage:/);
+      return true;
+    });
+  }
+});

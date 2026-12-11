@@ -92,7 +92,28 @@ finding is `WFL_RETRY_AFTER_COMMITTED_503`; a JUnit report records one failure.
 In CI, retain the report even on a nonzero exit; do not treat exit 2 as a
 receiver failure. This offline demonstration is not a retry scheduler or
 proof of external business effects. `--retry-matrix`, `--timeouts`, and
-`--lost-ack` cannot be combined.
+`--lost-ack` cannot be combined with each other or `--concurrency`.
+
+To reproduce concurrency failures that HTTP success statuses alone cannot reveal:
+
+```sh
+node scripts/demo.mjs --concurrency
+node scripts/demo.mjs --concurrency --broken --format junit > concurrency.xml
+node scripts/demo.mjs --concurrency --broken --format sarif > concurrency.sarif
+```
+
+The healthy run passes six checks: four baseline contracts, four simultaneous
+copies of one signed delivery ID (one additional effect), and four simultaneous
+distinct signed delivery IDs (four additional effects). Both concurrent checks
+must be enabled, and all eight deliveries return HTTP 200.
+
+The broken receiver incorrectly shares an in-flight lock across unrelated IDs,
+acknowledging all four distinct deliveries but committing only one. The final
+`concurrent_distinct_delivery` check fails with expected count 6 and observed
+count 3; the other five checks pass. Exit 1 and the SARIF/JUnit failure identify
+the lost effects even though all HTTP statuses look successful. This is a
+bounded synthetic loopback demonstration, not a load test or proof of durable
+exactly-once processing. Keep the report and the exit code in CI.
 
 ## Integrate a local receiver
 
