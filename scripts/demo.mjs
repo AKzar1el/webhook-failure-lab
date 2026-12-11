@@ -8,32 +8,32 @@ import { startMock } from '../src/mock.mjs';
 
 async function main(args) {
   let broken = false;
-  let lostAck = false;
-  let timeouts = false;
-  let retryMatrix = false;
+  let mode;
   let format;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--broken' && !broken) {
       broken = true;
-    } else if (args[i] === '--lost-ack' && !lostAck && !timeouts && !retryMatrix) {
-      lostAck = true;
-    } else if (args[i] === '--timeouts' && !timeouts && !lostAck && !retryMatrix) {
-      timeouts = true;
-    } else if (args[i] === '--retry-matrix' && !retryMatrix && !lostAck && !timeouts) {
-      retryMatrix = true;
+    } else if (['--lost-ack', '--timeouts', '--retry-matrix', '--concurrency'].includes(args[i]) &&
+        mode === undefined) {
+      mode = args[i];
     } else if (args[i] === '--format' && format === undefined &&
         ['json', 'sarif', 'junit'].includes(args[i + 1])) {
       format = args[++i];
     } else {
-      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack|--timeouts|--retry-matrix] [--format json|sarif|junit]');
+      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack|--timeouts|--retry-matrix|--concurrency] [--format json|sarif|junit]');
       return 2;
     }
   }
 
+  const lostAck = mode === '--lost-ack';
+  const timeouts = mode === '--timeouts';
+  const retryMatrix = mode === '--retry-matrix';
+  const concurrency = mode === '--concurrency';
   const secret = `whsec_${randomBytes(32).toString('base64')}`;
-  const receiver = await startMock({ secret, dedupe: lostAck || retryMatrix || !broken,
+  const receiver = await startMock({ secret, dedupe: lostAck || retryMatrix || concurrency || !broken,
     unsafeForgetLostAckDedupe: lostAck && broken,
-    unsafeForgetCommitted503Dedupe: retryMatrix && broken });
+    unsafeForgetCommitted503Dedupe: retryMatrix && broken,
+    unsafeCoalesceDistinctEvents: concurrency && broken });
   let directory;
   let configWritten = false;
   try {
@@ -42,7 +42,8 @@ async function main(args) {
     const config = lostAck ? { ...receiver.config, lostAckAfterCommit: true } :
       timeouts ? { ...receiver.config, timeoutAfterCommit: true, timeoutBeforeCommit: true,
         timeoutMs: 1500 } : retryMatrix ? { ...receiver.config, retryAfterTransientFailure: true,
-        retryAfterRateLimit: true, retryAfterCommittedError: true } : receiver.config;
+        retryAfterRateLimit: true, retryAfterCommittedError: true } : concurrency ?
+        { ...receiver.config, concurrentDuplicateDeliveries: 4, concurrentDistinctDeliveries: 4 } : receiver.config;
     await writeFile(configPath, JSON.stringify(config), { flag: 'wx' });
     configWritten = true;
     const cli = fileURLToPath(new URL('../bin/wfl.mjs', import.meta.url));
@@ -53,6 +54,8 @@ async function main(args) {
     return await new Promise((resolve, reject) => {
       const cliArgs = [cli, 'run', configPath];
       if (format !== undefined) cliArgs.push('--format', format);
+      if (concurrency) cliArgs.push('--require-scenario', 'concurrent_duplicate_delivery',
+        '--require-scenario', 'concurrent_distinct_delivery');
       const child = spawn(process.execPath, cliArgs, {
         env, stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true,
       });
