@@ -184,6 +184,23 @@ run to verify that the intended test suite executed. A valid plan does not
 establish receiver correctness; invalid configurations still exit 2 without
 printing a plan. The default preflight response is unchanged.
 
+For CI that must always exercise particular contracts, repeat `--require-scenario`
+with stable scenario IDs on either command (independently of `lab.json`):
+
+```sh
+node bin/wfl.mjs check-config lab.json --plan --require-scenario concurrent_duplicate_delivery --require-scenario retry_after_rate_limit
+node bin/wfl.mjs run lab.json --format junit --require-scenario concurrent_duplicate_delivery --require-scenario retry_after_rate_limit
+```
+
+These commands require `concurrentDuplicateDeliveries` and `retryAfterRateLimit`
+to be enabled. Other scenarios may also run. A missing or unknown required ID
+exits 2 before any receiver request; a missing known ID is named in the error.
+For `run --format junit` or `--format sarif`, the failure is an execution error,
+not a receiver contract failure. On a completed run, exit 0 still means all
+executed checks passed, and the runner checks that coverage matches its plan.
+Exit 1 still means a receiver contract failed. The flag is optional and does not
+change the successful report schema or enable any scenario itself.
+
 ### Optional unsigned replay of a cached event ID
 
 Add `"rejectUnsignedCachedDuplicate": true` when a local receiver must authenticate

@@ -2,25 +2,47 @@
 import { readFile } from 'node:fs/promises';
 import { uniqueTopLevelFields } from '../src/json-fields.mjs';
 import { runLab, validateLabConfig } from '../src/run.mjs';
-import { planScenarios } from '../src/scenario-plan.mjs';
+import { planScenarios, requireScenarios, ScenarioRequirementError } from '../src/scenario-plan.mjs';
 import { toSarif, toSarifExecutionError } from '../src/sarif.mjs';
 import { toJunit, toJunitExecutionError } from '../src/junit.mjs';
 
+function parseArguments(args) {
+  const [command, path, ...flags] = args;
+  if (!path || !['check-config', 'run'].includes(command)) return null;
+  const checking = command === 'check-config';
+  let planning = false;
+  let format;
+  const required = [];
+  for (let i = 0; i < flags.length; i++) {
+    const flag = flags[i];
+    if (flag === '--plan' && checking && !planning) {
+      planning = true;
+    } else if (flag === '--format' && !checking && format === undefined) {
+      format = flags[++i];
+      if (!['json', 'sarif', 'junit'].includes(format)) return null;
+    } else if (flag === '--require-scenario') {
+      const id = flags[++i];
+      if (!id || id.startsWith('--')) return null;
+      required.push(id);
+    } else {
+      return null;
+    }
+  }
+  return { path, checking, planning, format: format ?? 'json', required };
+}
+
 async function main() {
-  const args = process.argv.slice(2);
-  const planning = args[0] === 'check-config' && args.length === 3 && args[2] === '--plan';
-  const checking = args[0] === 'check-config' && (args.length === 2 || planning);
-  const format = args.length === 2 ? 'json'
-    : args.length === 4 && args[2] === '--format' ? args[3] : null;
-  if (!args[1] || (!checking && (args[0] !== 'run' || !['json', 'sarif', 'junit'].includes(format)))) {
-    console.error('Usage: webhook-failure-lab run local-config.json [--format json|sarif|junit]\n' +
-      '       webhook-failure-lab check-config local-config.json [--plan]');
+  const parsed = parseArguments(process.argv.slice(2));
+  if (!parsed) {
+    console.error('Usage: webhook-failure-lab run local-config.json [--format json|sarif|junit] [--require-scenario ID]...\n' +
+      '       webhook-failure-lab check-config local-config.json [--plan] [--require-scenario ID]...');
     return 2;
   }
+  const { path, checking, planning, format, required } = parsed;
   try {
     // Reject invalid bytes rather than silently changing configured URL paths or queries.
     // TextDecoder strips a leading UTF-8 BOM by default.
-    const bytes = await readFile(args[1]).catch(error => {
+    const bytes = await readFile(path).catch(error => {
       if (checking) throw new Error('Cannot read local configuration file');
       throw error;
     });
@@ -39,11 +61,15 @@ async function main() {
     const credentials = { secret: process.env.WFL_SECRET,
       previousSecret: process.env.WFL_PREVIOUS_SECRET, retiredSecret: process.env.WFL_RETIRED_SECRET,
       tenantBSecret: process.env.WFL_TENANT_B_SECRET, strictConfigFields: true };
-    if (checking) {
+    if (checking || required.length) {
       const options = validateLabConfig(config, credentials);
-      console.log(JSON.stringify({ configurationValid: true, receiverVerified: false,
-        ...(planning ? { plannedScenarios: planScenarios(options) } : {}) }));
-      return 0;
+      const planned = planScenarios(options);
+      requireScenarios(planned, required);
+      if (checking) {
+        console.log(JSON.stringify({ configurationValid: true, receiverVerified: false,
+          ...(planning ? { plannedScenarios: planned } : {}) }));
+        return 0;
+      }
     }
     const result = await runLab(config, credentials);
     if (format === 'junit') {
@@ -58,7 +84,8 @@ async function main() {
     } else if (format === 'sarif' || format === 'junit') {
       console.log(format === 'junit' ? toJunitExecutionError() :
         JSON.stringify(toSarifExecutionError(), null, 2));
-      console.error('Unable to verify: check local configuration and receiver availability');
+      console.error(error instanceof ScenarioRequirementError ? `Unable to verify: ${error.message}` :
+        'Unable to verify: check local configuration and receiver availability');
     } else {
       console.error(`Unable to verify: ${error.message}`);
     }
