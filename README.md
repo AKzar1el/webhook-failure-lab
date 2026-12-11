@@ -159,6 +159,25 @@ The mock uses an in-memory synthetic queue and the default one-second
 settlement windows. This tests observed effects within those windows, not
 durable queue persistence or external exactly-once processing.
 
+To verify signing-key retirement on both fresh and cached event IDs:
+
+```sh
+node scripts/demo.mjs --key-rotation
+node scripts/demo.mjs --key-rotation --broken --format junit > rotation.xml
+node scripts/demo.mjs --key-rotation --broken --format sarif > rotation.sarif
+```
+
+The six healthy checks include accepting the previous key during its grace
+period and rejecting the retired key for a new ID, then rejecting a retired-key
+replay of an already accepted ID. The two rotation checks each return statuses
+`[200, 401]` and observe counts `[2, 2]` and `[3, 3]`, respectively.
+The broken receiver commits an additional effect before rejecting the cached
+replay: the HTTP statuses are unchanged, but the counts become `[3, 4]`.
+Only `retired_key_cached_duplicate` fails, with exit 1 in every report format.
+The demo generates all three synthetic keys and requires both rotation scenarios
+through the actual CLI. It tests a fixed local key-acceptance policy, not timed
+rotation, key storage, or independently verified external effects.
+
 ### Try real local process recovery with the programmatic API
 
 ```sh
