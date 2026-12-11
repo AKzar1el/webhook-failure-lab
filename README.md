@@ -138,6 +138,27 @@ All three conflict scenarios are required so CI cannot silently omit them.
 This tests a declared local receiver contract using synthetic signed bytes,
 not universal provider behavior or unobserved external effects.
 
+To reproduce a delayed duplicate effect after HTTP 202 acknowledgement:
+
+```sh
+node scripts/demo.mjs --async-ack
+node scripts/demo.mjs --async-ack --broken --format junit > async-ack.xml
+node scripts/demo.mjs --async-ack --broken --format sarif > async-ack.sarif
+```
+
+The healthy run passes five checks, including two concurrent copies of a
+signed delivery followed by an exact replay. All three requests return 202;
+after the initial settlement window and again after the replay settlement
+window, the observed counts are `[2, 2]` (one new effect beyond the baseline).
+The broken receiver incorrectly enqueues an already settled ID on replay:
+all three responses remain 202, but counts become `[2, 3]`. Only
+`async_ack_dedupe` fails, with exit 1 and a matching JUnit or SARIF finding.
+The CLI requires this scenario so the demo cannot silently skip it.
+
+The mock uses an in-memory synthetic queue and the default one-second
+settlement windows. This tests observed effects within those windows, not
+durable queue persistence or external exactly-once processing.
+
 ## Integrate a local receiver
 
 1. Run the application under test **locally** with the Standard Webhooks `whsec_` test secret from `WFL_SECRET`. Use a random synthetic key distinct from production credentials.
