@@ -20,9 +20,10 @@ async function within(promise, milliseconds) {
   }
 }
 
-function launchReceiver(secret, statePath, loseDedupe = false) {
+function launchReceiver(secret, statePath, { loseDedupe = false, raceOnRecovery = false } = {}) {
   const env = { WFL_TEST_SECRET: secret, WFL_TEST_STATE_PATH: statePath,
-    WFL_TEST_CRASH_LOSE_DEDUPE: loseDedupe ? '1' : '0' };
+    WFL_TEST_CRASH_LOSE_DEDUPE: loseDedupe ? '1' : '0',
+    WFL_TEST_RACY_RECOVERY: raceOnRecovery ? '1' : '0' };
   if (process.platform === 'win32' && process.env.SystemRoot) {
     env.SystemRoot = process.env.SystemRoot;
   }
@@ -57,27 +58,32 @@ async function stopReceiver(receiver) {
   }
 }
 
-async function verifyCrashRecovery(broken) {
+async function verifyCrashRecovery({ broken, precommitRace }) {
   const directory = await mkdtemp(join(tmpdir(), 'wfl-recovery-example-'));
   const statePath = join(directory, 'durable.json');
   const secret = `whsec_${randomBytes(32).toString('base64')}`;
   let live;
   try {
-    live = launchReceiver(secret, statePath, broken);
+    live = launchReceiver(secret, statePath, { loseDedupe: broken && !precommitRace });
     const config = await readReady(live);
     // The runner never spawns or stops a process. This caller-owned controller
     // must establish the real crash, then return the new loopback configuration.
     const recoverReceiver = async () => {
       const previous = live;
       const { code, signal } = await within(previous.closed, 3000);
-      if (code !== 47 || signal !== null) throw new Error('Expected the synthetic post-persist crash');
-      live = launchReceiver(secret, statePath);
+      const expectedExitCode = precommitRace ? 48 : 47;
+      if (code !== expectedExitCode || signal !== null) throw new Error('Expected the synthetic crash');
+      live = launchReceiver(secret, statePath, { raceOnRecovery: broken && precommitRace });
       const recovered = await readReady(live);
       if (live.child.pid === previous.child.pid) throw new Error('Expected a new receiver process');
       return recovered;
     };
-    const result = await runLab({ ...config, crashAfterPersist: true }, { secret, recoverReceiver });
-    if (!result.scenarios.some(({ scenario }) => scenario === 'crash_after_persist_before_ack')) {
+    const recoveryConfig = precommitRace ? { crashBeforeCommit: true, parallelCrashRecoveryRetries: 4 } :
+      { crashAfterPersist: true };
+    const expectedScenario = precommitRace ? 'crash_before_commit_parallel_retries' :
+      'crash_after_persist_before_ack';
+    const result = await runLab({ ...config, ...recoveryConfig }, { secret, recoverReceiver });
+    if (!result.scenarios.some(({ scenario }) => scenario === expectedScenario)) {
       throw new Error('Required recovery scenario was not executed');
     }
     return result;
@@ -90,24 +96,26 @@ async function verifyCrashRecovery(broken) {
 
 function parseArgs(args) {
   let broken = false;
+  let precommitRace = false;
   let format;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--broken' && !broken) broken = true;
+    else if (args[i] === '--precommit-race' && !precommitRace) precommitRace = true;
     else if (args[i] === '--format' && format === undefined &&
       ['json', 'junit', 'sarif'].includes(args[i + 1])) format = args[++i];
     else return null;
   }
-  return { broken, format: format ?? 'json' };
+  return { broken, precommitRace, format: format ?? 'json' };
 }
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (!options) {
-    console.error('Usage: node examples/crash-recovery.mjs [--broken] [--format json|junit|sarif]');
+    console.error('Usage: node examples/crash-recovery.mjs [--precommit-race] [--broken] [--format json|junit|sarif]');
     return 2;
   }
   try {
-    const result = await verifyCrashRecovery(options.broken);
+    const result = await verifyCrashRecovery(options);
     console.log(options.format === 'junit' ? toJunit(result) :
       JSON.stringify(options.format === 'sarif' ? toSarif(result) : result, null, 2));
     return result.success ? 0 : 1;
