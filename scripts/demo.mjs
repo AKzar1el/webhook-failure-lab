@@ -13,14 +13,14 @@ async function main(args) {
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--broken' && !broken) {
       broken = true;
-    } else if (['--lost-ack', '--timeouts', '--retry-matrix', '--concurrency', '--identity-conflicts', '--async-ack', '--key-rotation'].includes(args[i]) &&
+    } else if (['--lost-ack', '--timeouts', '--retry-matrix', '--concurrency', '--identity-conflicts', '--async-ack', '--key-rotation', '--tenant-isolation'].includes(args[i]) &&
         mode === undefined) {
       mode = args[i];
     } else if (args[i] === '--format' && format === undefined &&
         ['json', 'sarif', 'junit'].includes(args[i + 1])) {
       format = args[++i];
     } else {
-      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack|--timeouts|--retry-matrix|--concurrency|--identity-conflicts|--async-ack|--key-rotation] [--format json|sarif|junit]');
+      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack|--timeouts|--retry-matrix|--concurrency|--identity-conflicts|--async-ack|--key-rotation|--tenant-isolation] [--format json|sarif|junit]');
       return 2;
     }
   }
@@ -32,17 +32,20 @@ async function main(args) {
   const identityConflicts = mode === '--identity-conflicts';
   const asyncAck = mode === '--async-ack';
   const keyRotation = mode === '--key-rotation';
+  const tenantIsolation = mode === '--tenant-isolation';
   const secret = `whsec_${randomBytes(32).toString('base64')}`;
   const previousSecret = keyRotation ? `whsec_${randomBytes(32).toString('base64')}` : undefined;
   const retiredSecret = keyRotation ? `whsec_${randomBytes(32).toString('base64')}` : undefined;
-  const receiver = await startMock({ secret, previousSecret, retiredSecret,
-    dedupe: lostAck || retryMatrix || concurrency || identityConflicts || asyncAck || keyRotation || !broken,
+  const tenantBSecret = tenantIsolation ? `whsec_${randomBytes(32).toString('base64')}` : undefined;
+  const receiver = await startMock({ secret, previousSecret, retiredSecret, tenantBSecret,
+    dedupe: lostAck || retryMatrix || concurrency || identityConflicts || asyncAck || keyRotation || tenantIsolation || !broken,
     unsafeForgetLostAckDedupe: lostAck && broken,
     unsafeForgetCommitted503Dedupe: retryMatrix && broken,
     unsafeCoalesceDistinctEvents: concurrency && broken,
     unsafeInspectCollisionBeforeAuth: identityConflicts && broken,
     unsafeAsyncAckRequeueReplay: asyncAck && broken,
-    unsafeCommitRetiredDuplicateBeforeReject: keyRotation && broken });
+    unsafeCommitRetiredDuplicateBeforeReject: keyRotation && broken,
+    unsafeGlobalTenantDedupe: tenantIsolation && broken });
   let directory;
   let configWritten = false;
   try {
@@ -56,7 +59,8 @@ async function main(args) {
         { ...receiver.config, concurrentConflictingEventIdPayload: true, conflictingEventIdPayload: true,
           rejectUnauthenticatedCollision: true } : asyncAck ?
         { ...receiver.config, asyncAckDelivery: true } : keyRotation ?
-        { ...receiver.config, secretRotation: true, rejectRetiredKeyDuplicate: true } : receiver.config;
+        { ...receiver.config, secretRotation: true, rejectRetiredKeyDuplicate: true } : tenantIsolation ?
+        { ...receiver.config, tenantScopedEventIds: true } : receiver.config;
     await writeFile(configPath, JSON.stringify(config), { flag: 'wx' });
     configWritten = true;
     const cli = fileURLToPath(new URL('../bin/wfl.mjs', import.meta.url));
@@ -65,6 +69,7 @@ async function main(args) {
       env.WFL_PREVIOUS_SECRET = previousSecret;
       env.WFL_RETIRED_SECRET = retiredSecret;
     }
+    if (tenantIsolation) env.WFL_TENANT_B_SECRET = tenantBSecret;
     if (process.platform === 'win32' && process.env.SystemRoot) {
       env.SystemRoot = process.env.SystemRoot;
     }
@@ -79,6 +84,7 @@ async function main(args) {
       if (asyncAck) cliArgs.push('--require-scenario', 'async_ack_dedupe');
       if (keyRotation) cliArgs.push('--require-scenario', 'secret_rotation_grace_and_retirement',
         '--require-scenario', 'retired_key_cached_duplicate');
+      if (tenantIsolation) cliArgs.push('--require-scenario', 'tenant_scoped_signed_event_ids');
       const child = spawn(process.execPath, cliArgs, {
         env, stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true,
       });

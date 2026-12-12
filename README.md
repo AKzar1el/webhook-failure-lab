@@ -178,6 +178,28 @@ The demo generates all three synthetic keys and requires both rotation scenarios
 through the actual CLI. It tests a fixed local key-acceptance policy, not timed
 rotation, key storage, or independently verified external effects.
 
+To reproduce silent cross-tenant delivery loss despite successful acknowledgements:
+
+```sh
+node scripts/demo.mjs --tenant-isolation
+node scripts/demo.mjs --tenant-isolation --broken --format junit > tenant.xml
+node scripts/demo.mjs --tenant-isolation --broken --format sarif > tenant.sarif
+```
+
+The five healthy checks include two independently signed events sharing one
+ID across tenants A and B, a rejected wrong-tenant signature, and exact
+replays for both tenants. The status sequence is `[200, 200, 401, 200, 200]`
+and the observed effect counts are `[2, 3, 3, 3, 3]`.
+
+The broken receiver incorrectly uses a global deduplication key: both valid
+tenant deliveries are acknowledged, but the second tenant's effect is silently
+lost. The same HTTP statuses conceal counts of `[2, 2, 2, 2, 2]`. Only
+`tenant_scoped_signed_event_ids` fails; the real CLI exits 1 and reports that
+failure in JSON, JUnit or SARIF. The scenario is required, so the demo cannot
+silently omit it. Both keys are synthetic and never appear in reports.
+This models a local test adapter, not production tenant authentication or
+independently proven isolation of external effects.
+
 ### Try real local process recovery with the programmatic API
 
 ```sh
