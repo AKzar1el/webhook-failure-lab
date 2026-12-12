@@ -200,6 +200,26 @@ silently omit it. Both keys are synthetic and never appear in reports.
 This models a local test adapter, not production tenant authentication or
 independently proven isolation of external effects.
 
+To reproduce a stale resource update that rolls back state despite HTTP 409:
+
+```sh
+node scripts/demo.mjs --version-order
+node scripts/demo.mjs --version-order --broken --format junit > version-order.xml
+node scripts/demo.mjs --version-order --broken --format sarif > version-order.sarif
+```
+
+The healthy run passes five checks, including three distinct signed events for
+one resource delivered in version order 1, 3, 2. HTTP statuses are
+`[200, 200, 409]`, committed-effect counts are `[2, 3, 3]`, and observed
+resource versions are `[1, 3, 3]`. The older update must not change state.
+
+The broken receiver commits the stale update before rejecting it. The same
+HTTP statuses conceal counts of `[2, 3, 4]` and versions of `[1, 3, 2]`.
+Only `versioned_out_of_order_update` fails; the real CLI exits 1 and
+reports the mismatch in JSON, JUnit or SARIF. The scenario is required so
+the demo cannot silently skip it. This synthetic loopback check does not
+establish ordering guarantees for external systems.
+
 ### Try real local process recovery with the programmatic API
 
 ```sh
