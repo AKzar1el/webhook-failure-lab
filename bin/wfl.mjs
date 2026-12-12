@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { uniqueTopLevelFields } from '../src/json-fields.mjs';
 import { runLab, validateLabConfig } from '../src/run.mjs';
 import { listScenarios, planScenarios, requireScenarios, ScenarioRequirementError } from '../src/scenario-plan.mjs';
@@ -24,6 +25,7 @@ function parseArguments(args) {
   const checking = command === 'check-config';
   let planning = false;
   let format;
+  let output;
   const required = [];
   for (let i = 0; i < flags.length; i++) {
     const flag = flags[i];
@@ -32,6 +34,9 @@ function parseArguments(args) {
     } else if (flag === '--format' && !checking && format === undefined) {
       format = flags[++i];
       if (!['json', 'sarif', 'junit'].includes(format)) return null;
+    } else if (flag === '--output' && !checking && output === undefined) {
+      output = flags[++i];
+      if (!output || output.startsWith('-')) return null;
     } else if (flag === '--require-scenario') {
       const id = flags[++i];
       if (!id || id.startsWith('--')) return null;
@@ -40,7 +45,34 @@ function parseArguments(args) {
       return null;
     }
   }
-  return { path, checking, planning, format: format ?? 'json', required };
+  return { path, checking, planning, format: format ?? 'json', required, output };
+}
+
+async function checkReportOutput(path) {
+  // Reject existing artifacts before the receiver sees any deliveries. The
+  // exclusive write below also protects files created after this preflight.
+  if (!(await stat(dirname(path))).isDirectory()) throw new Error('Invalid report directory');
+  try {
+    await lstat(path);
+  } catch (error) {
+    if (error.code === 'ENOENT') return;
+    throw error;
+  }
+  throw new Error('Report already exists');
+}
+
+async function emitReport(report, output) {
+  if (output === undefined) {
+    console.log(report);
+    return true;
+  }
+  try {
+    await writeFile(output, report + '\n', { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    return true;
+  } catch {
+    console.error('Unable to save report output: use a new writable file path');
+    return false;
+  }
 }
 
 async function main() {
@@ -51,12 +83,20 @@ async function main() {
   }
   const parsed = parseArguments(args);
   if (!parsed) {
-    console.error('Usage: webhook-failure-lab run <local-config.json|-> [--format json|sarif|junit] [--require-scenario ID]...\n' +
+    console.error('Usage: webhook-failure-lab run <local-config.json|-> [--format json|sarif|junit] [--output NEW_FILE] [--require-scenario ID]...\n' +
       '       webhook-failure-lab check-config <local-config.json|-> [--plan] [--require-scenario ID]...\n' +
       '       webhook-failure-lab list-scenarios');
     return 2;
   }
-  const { path, checking, planning, format, required } = parsed;
+  const { path, checking, planning, format, required, output } = parsed;
+  if (output !== undefined) {
+    try {
+      await checkReportOutput(output);
+    } catch {
+      console.error('Invalid report output: use a new file in an existing writable directory');
+      return 2;
+    }
+  }
   try {
     // Reject invalid bytes rather than silently changing configured URL paths or queries.
     // TextDecoder strips a leading UTF-8 BOM by default.
@@ -90,18 +130,16 @@ async function main() {
       }
     }
     const result = await runLab(config, credentials);
-    if (format === 'junit') {
-      console.log(toJunit(result));
-    } else {
-      console.log(JSON.stringify(format === 'sarif' ? toSarif(result) : result, null, 2));
-    }
+    const report = format === 'junit' ? toJunit(result) :
+      JSON.stringify(format === 'sarif' ? toSarif(result) : result, null, 2);
+    if (!await emitReport(report, output)) return 2;
     return result.success ? 0 : 1;
   } catch (error) {
     if (checking) {
       console.error(`Unable to validate configuration: ${error.message}`);
     } else if (format === 'sarif' || format === 'junit') {
-      console.log(format === 'junit' ? toJunitExecutionError() :
-        JSON.stringify(toSarifExecutionError(), null, 2));
+      await emitReport(format === 'junit' ? toJunitExecutionError() :
+        JSON.stringify(toSarifExecutionError(), null, 2), output);
       console.error(error instanceof ScenarioRequirementError ? `Unable to verify: ${error.message}` :
         'Unable to verify: check local configuration and receiver availability');
     } else {
