@@ -1,0 +1,117 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, mkdir, readFile, readdir, unlink, rmdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { startMock } from '../src/mock.mjs';
+
+const exec = promisify(execFile);
+const secret = 'whsec_' + randomBytes(32).toString('base64');
+const run = (...args) => exec(process.execPath, ['bin/wfl.mjs', ...args], {
+  env: { ...process.env, WFL_SECRET: secret }, timeout: 15000,
+}).then(result => ({ ...result, code: 0 }), error => {
+  if ([1, 2].includes(error.code)) return error;
+  throw error;
+});
+
+async function fixture(t) {
+  const root = await mkdtemp(join(tmpdir(), 'wfl-report-bundle-'));
+  const config = join(root, 'lab.json');
+  const directory = join(root, 'CI evidence');
+  const files = ['report.json', 'report.sarif', 'report.xml'];
+  const absent = error => { if (error.code !== 'ENOENT') throw error; };
+  t.after(async () => {
+    for (const file of files) await unlink(join(directory, file)).catch(absent);
+    await rmdir(directory).catch(absent);
+    await unlink(config).catch(absent);
+    await rmdir(root);
+  });
+  return { root, config, directory, files };
+}
+
+for (const broken of [false, true]) {
+  test(`one CLI run saves consistent ${broken ? 'failing' : 'passing'} reports`, async t => {
+    const { config, directory, files } = await fixture(t);
+    const receiver = await startMock({ secret, unsafeAcceptDuplicateDataKey: broken });
+    try {
+      await writeFile(config, JSON.stringify({ ...receiver.config, rejectDuplicateJsonDataKey: true }));
+      const result = await run('run', config, '--report-dir', directory,
+        '--require-scenario', 'duplicate_json_data_key_retry');
+      assert.equal(result.code, broken ? 1 : 0, result.stderr);
+      assert.equal(result.stdout, '');
+      assert.deepEqual((await readdir(directory)).sort(), files);
+      const [json, sarifText, junit] = await Promise.all(files.map(file => readFile(join(directory, file), 'utf8')));
+      const report = JSON.parse(json);
+      const sarif = JSON.parse(sarifText).runs[0];
+      assert.equal(report.success, !broken);
+      assert.equal(report.scenarios.length, 5);
+      assert.deepEqual(sarif.properties.coverage, report.coverage);
+      assert.equal(sarif.invocations[0].executionSuccessful, true);
+      assert.equal(sarif.results.length, broken ? 1 : 0);
+      assert.match(junit, new RegExp(`<testsuites tests="5" failures="${broken ? 1 : 0}" errors="0">`));
+      if (broken) {
+        assert.equal(sarif.results[0].ruleId, 'WFL_DUPLICATE_JSON_DATA_KEY_RETRY');
+        assert.match(junit, /name="duplicate_json_data_key_retry">\s*<failure/);
+      }
+      const state = await fetch(receiver.config.observer).then(response => response.json());
+      assert.equal(state.processedCount, 2, 'the receiver must observe one run, not one run per report');
+      for (const artifact of [json, sarifText, junit]) {
+        assert.ok(!artifact.includes(secret));
+        assert.ok(!artifact.includes(receiver.config.endpoint));
+      }
+    } finally { await receiver.stop(); }
+  });
+}
+
+test('bundle preserves execution-error reports without inventing a JSON receiver result', async t => {
+  const { config, directory } = await fixture(t);
+  await writeFile(config, 'PRIVATE_SYNTHETIC_INPUT');
+  const result = await run('run', config, '--report-dir', directory);
+  assert.equal(result.code, 2);
+  assert.equal(result.stdout, '');
+  assert.deepEqual((await readdir(directory)).sort(), ['report.sarif', 'report.xml']);
+  const junit = await readFile(join(directory, 'report.xml'), 'utf8');
+  const sarifText = await readFile(join(directory, 'report.sarif'), 'utf8');
+  const sarif = JSON.parse(sarifText).runs[0];
+  assert.match(junit, /failures="0" errors="1"/);
+  assert.equal(sarif.invocations[0].executionSuccessful, false);
+  assert.deepEqual(sarif.results, []);
+  assert.doesNotMatch(junit + sarifText + result.stderr, /PRIVATE_SYNTHETIC_INPUT|whsec_/);
+});
+
+test('bundle refuses existing or invalid destinations before receiver effects', async t => {
+  const { root, config, directory } = await fixture(t);
+  const receiver = await startMock({ secret });
+  try {
+    await writeFile(config, JSON.stringify(receiver.config));
+    await mkdir(directory);
+    await writeFile(join(directory, 'report.xml'), 'prior evidence');
+    for (const args of [
+      ['--report-dir', directory], ['--report-dir', join(root, 'missing', 'child')],
+    ]) {
+      const result = await run('run', config, ...args);
+      assert.equal(result.code, 2);
+      assert.match(result.stderr, /Invalid report directory/);
+    }
+    for (const args of [
+      ['--report-dir', directory, '--format', 'json'],
+      ['--report-dir', directory, '--output', join(root, 'unused')],
+      ['--report-dir', directory, '--report-dir', directory], ['--report-dir'],
+    ]) {
+      const result = await run('run', config, ...args);
+      assert.equal(result.code, 2);
+      assert.equal(result.stdout, '');
+      assert.match(result.stderr, /Usage:/);
+    }
+    const check = await run('check-config', config, '--report-dir', directory);
+    assert.equal(check.code, 2);
+    assert.match(check.stderr, /Usage:/);
+    const state = await fetch(receiver.config.observer).then(response => response.json());
+    assert.equal(state.processedCount, 0);
+    assert.equal(await readFile(join(directory, 'report.xml'), 'utf8'), 'prior evidence');
+    assert.deepEqual(await readdir(directory), ['report.xml']);
+  } finally { await receiver.stop(); }
+});

@@ -548,6 +548,22 @@ Use a unique artifact path per run and collect the file even on a nonzero
 exit. The option also works with stdin configuration (`run -`) and
 `--require-scenario`; it does not upload anything or modify CI workflows.
 
+When CI needs all three formats, collect them from one receiver execution:
+
+```sh
+node bin/wfl.mjs run lab.json --report-dir webhook-reports
+```
+
+The new directory contains `report.json`, `report.xml` (JUnit), and
+`report.sarif`, all derived from the same observations and verdict. It must
+not already exist, and its parent must exist. The CLI creates it before
+delivering webhooks, does not overwrite existing artifacts, and keeps stdout
+empty. An incomplete execution produces only JUnit and SARIF execution-error
+reports, not a JSON receiver verdict. If saving any artifact fails, exit 2
+indicates an execution error; other successfully written artifacts may remain.
+Collect the directory even on nonzero exit. `--report-dir` composes with
+stdin configuration and `--require-scenario`, but not `--format` or `--output`.
+
 The SARIF does not include signing keys, raw payloads, target addresses, or
 arbitrary observer strings. It intentionally does **not** fabricate repository
 source-file locations for a separate webhook receiver; consumers requiring
