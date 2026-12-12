@@ -529,6 +529,25 @@ finish; exit status remains 2. The default JSON mode retains its existing
 stderr-only error behavior. Check the local configuration and observer if an
 execution notification appears; it is not evidence of a failed business effect.
 
+To save a CI artifact directly, without shell-dependent redirection:
+
+```sh
+node bin/wfl.mjs run lab.json --format junit --output report.xml
+node bin/wfl.mjs run lab.json --format sarif --output report.sarif
+node bin/wfl.mjs run lab.json --output report.json
+```
+
+`--output` writes UTF-8 to a new file in an existing directory and leaves
+stdout empty. It preserves the CLI verdict (0 passed, 1 receiver contract
+failed, 2 execution error). JUnit and SARIF retain execution-error reports;
+JSON execution errors remain stderr-only and create no report. Existing
+output files are rejected before deliveries, and exclusive creation protects
+against overwriting a report created by another process during the run.
+Failure to save the report exits 2, even if the receiver checks finished.
+Use a unique artifact path per run and collect the file even on a nonzero
+exit. The option also works with stdin configuration (`run -`) and
+`--require-scenario`; it does not upload anything or modify CI workflows.
+
 The SARIF does not include signing keys, raw payloads, target addresses, or
 arbitrary observer strings. It intentionally does **not** fabricate repository
 source-file locations for a separate webhook receiver; consumers requiring
