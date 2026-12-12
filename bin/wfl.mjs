@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { lstat, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { uniqueTopLevelFields } from '../src/json-fields.mjs';
 import { runLab, validateLabConfig } from '../src/run.mjs';
 import { listScenarios, planScenarios, requireScenarios, ScenarioRequirementError } from '../src/scenario-plan.mjs';
@@ -26,6 +26,7 @@ function parseArguments(args) {
   let planning = false;
   let format;
   let output;
+  let reportDir;
   const required = [];
   for (let i = 0; i < flags.length; i++) {
     const flag = flags[i];
@@ -37,6 +38,9 @@ function parseArguments(args) {
     } else if (flag === '--output' && !checking && output === undefined) {
       output = flags[++i];
       if (!output || output.startsWith('-')) return null;
+    } else if (flag === '--report-dir' && !checking && reportDir === undefined) {
+      reportDir = flags[++i];
+      if (!reportDir || reportDir.startsWith('-')) return null;
     } else if (flag === '--require-scenario') {
       const id = flags[++i];
       if (!id || id.startsWith('--')) return null;
@@ -45,7 +49,8 @@ function parseArguments(args) {
       return null;
     }
   }
-  return { path, checking, planning, format: format ?? 'json', required, output };
+  if (reportDir !== undefined && (format !== undefined || output !== undefined)) return null;
+  return { path, checking, planning, format: format ?? 'json', required, output, reportDir };
 }
 
 async function checkReportOutput(path) {
@@ -75,6 +80,24 @@ async function emitReport(report, output) {
   }
 }
 
+async function emitBundle(directory, result) {
+  // Serialize one completed result, not three separate receiver executions.
+  // An incomplete run has execution-error artifacts but no JSON verdict.
+  const reports = result === undefined ? [
+    ['report.xml', toJunitExecutionError()],
+    ['report.sarif', JSON.stringify(toSarifExecutionError(), null, 2)],
+  ] : [
+    ['report.json', JSON.stringify(result, null, 2)],
+    ['report.xml', toJunit(result)],
+    ['report.sarif', JSON.stringify(toSarif(result), null, 2)],
+  ];
+  let saved = true;
+  for (const [file, report] of reports) {
+    if (!await emitReport(report, join(directory, file))) saved = false;
+  }
+  return saved;
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args.length === 1 && args[0] === 'list-scenarios') {
@@ -84,11 +107,21 @@ async function main() {
   const parsed = parseArguments(args);
   if (!parsed) {
     console.error('Usage: webhook-failure-lab run <local-config.json|-> [--format json|sarif|junit] [--output NEW_FILE] [--require-scenario ID]...\n' +
+      '       webhook-failure-lab run <local-config.json|-> --report-dir NEW_DIR [--require-scenario ID]...\n' +
       '       webhook-failure-lab check-config <local-config.json|-> [--plan] [--require-scenario ID]...\n' +
       '       webhook-failure-lab list-scenarios');
     return 2;
   }
-  const { path, checking, planning, format, required, output } = parsed;
+  const { path, checking, planning, format, required, output, reportDir } = parsed;
+  if (reportDir !== undefined) {
+    try {
+      // Exclusive directory creation reserves the artifact namespace before HTTP.
+      await mkdir(reportDir, { mode: 0o700 });
+    } catch {
+      console.error('Invalid report directory: use a new directory in an existing writable parent');
+      return 2;
+    }
+  }
   if (output !== undefined) {
     try {
       await checkReportOutput(output);
@@ -130,6 +163,10 @@ async function main() {
       }
     }
     const result = await runLab(config, credentials);
+    if (reportDir !== undefined) {
+      if (!await emitBundle(reportDir, result)) return 2;
+      return result.success ? 0 : 1;
+    }
     const report = format === 'junit' ? toJunit(result) :
       JSON.stringify(format === 'sarif' ? toSarif(result) : result, null, 2);
     if (!await emitReport(report, output)) return 2;
@@ -137,8 +174,9 @@ async function main() {
   } catch (error) {
     if (checking) {
       console.error(`Unable to validate configuration: ${error.message}`);
-    } else if (format === 'sarif' || format === 'junit') {
-      await emitReport(format === 'junit' ? toJunitExecutionError() :
+    } else if (reportDir !== undefined || format === 'sarif' || format === 'junit') {
+      if (reportDir !== undefined) await emitBundle(reportDir);
+      else await emitReport(format === 'junit' ? toJunitExecutionError() :
         JSON.stringify(toSarifExecutionError(), null, 2), output);
       console.error(error instanceof ScenarioRequirementError ? `Unable to verify: ${error.message}` :
         'Unable to verify: check local configuration and receiver availability');
