@@ -341,6 +341,29 @@ the CLI exit code. This example covers the four baseline contracts only; it
 does not establish durable or external effects, implement the optional fault
 adapters, or provide a production receiver.
 
+For a runnable CI artifact example using the same independent receiver, run:
+
+```sh
+node examples/ci-report.mjs healthy-report.xml
+node examples/ci-report.mjs broken-report.xml --broken
+```
+
+The first command exits 0 and saves six passing JUnit testcases: the four
+baseline checks plus concurrent duplicate and distinct deliveries (four
+requests each). The second deliberately disables deduplication, exits 1 and
+saves the actual failing report, including the duplicate-race count mismatch.
+Later checks can also fail because the unexpected committed effects persist.
+The script requires both concurrency scenario IDs, pipes configuration to the
+real CLI, and writes its XML as UTF-8 without shell redirection. Choose a new
+report path with an existing parent directory; an existing report is never
+overwritten. Setup or artifact-write errors exit 2 and may leave no new report.
+
+Copy [`examples/ci-report.mjs`](examples/ci-report.mjs) into your local CI
+integration, adapting the receiver lifecycle, observer and required scenario
+IDs. Collect the report artifact even on a failed verification step, without
+suppressing its nonzero exit status. No remote CI upload is performed by this
+example, and the synthetic in-memory receiver is not proof of durable effects.
+
 ### Check configuration before starting a receiver
 
 With the same synthetic `WFL_SECRET` (and any additional test keys required by
