@@ -220,6 +220,29 @@ reports the mismatch in JSON, JUnit or SARIF. The scenario is required so
 the demo cannot silently skip it. This synthetic loopback check does not
 establish ordering guarantees for external systems.
 
+To reproduce a receiver that commits the same delivery twice when valid
+re-signed retries arrive concurrently:
+
+```sh
+node scripts/demo.mjs --resigned-retries
+node scripts/demo.mjs --resigned-retries --broken --format junit > resigned-retries.xml
+node scripts/demo.mjs --resigned-retries --broken --format sarif > resigned-retries.sarif
+```
+
+The healthy run passes six checks, including sequential and concurrent
+re-signatures of the same event ID and body. Both concurrent requests and
+the subsequent replay return HTTP 200, but only one additional effect is
+observed (counts `[3, 3]`).
+
+The broken receiver lets two concurrent requests observe an empty dedupe
+cache before committing. All three responses still return HTTP 200, but
+the counts rise to `[4, 4]`. Only
+`concurrent_resigned_duplicate_delivery` fails; the real CLI exits 1 in
+JSON, JUnit and SARIF modes. Both re-signing scenarios are required, so
+the demo cannot silently omit them. This is a synthetic loopback race,
+not proof of exhaustive atomicity or independently observed external
+effects.
+
 ### Try real local process recovery with the programmatic API
 
 ```sh

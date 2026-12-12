@@ -13,14 +13,14 @@ async function main(args) {
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--broken' && !broken) {
       broken = true;
-    } else if (['--lost-ack', '--timeouts', '--retry-matrix', '--concurrency', '--identity-conflicts', '--async-ack', '--key-rotation', '--tenant-isolation', '--version-order'].includes(args[i]) &&
+    } else if (['--lost-ack', '--timeouts', '--retry-matrix', '--concurrency', '--identity-conflicts', '--async-ack', '--key-rotation', '--tenant-isolation', '--version-order', '--resigned-retries'].includes(args[i]) &&
         mode === undefined) {
       mode = args[i];
     } else if (args[i] === '--format' && format === undefined &&
         ['json', 'sarif', 'junit'].includes(args[i + 1])) {
       format = args[++i];
     } else {
-      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack|--timeouts|--retry-matrix|--concurrency|--identity-conflicts|--async-ack|--key-rotation|--tenant-isolation|--version-order] [--format json|sarif|junit]');
+      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack|--timeouts|--retry-matrix|--concurrency|--identity-conflicts|--async-ack|--key-rotation|--tenant-isolation|--version-order|--resigned-retries] [--format json|sarif|junit]');
       return 2;
     }
   }
@@ -34,12 +34,13 @@ async function main(args) {
   const keyRotation = mode === '--key-rotation';
   const tenantIsolation = mode === '--tenant-isolation';
   const versionOrder = mode === '--version-order';
+  const resignedRetries = mode === '--resigned-retries';
   const secret = `whsec_${randomBytes(32).toString('base64')}`;
   const previousSecret = keyRotation ? `whsec_${randomBytes(32).toString('base64')}` : undefined;
   const retiredSecret = keyRotation ? `whsec_${randomBytes(32).toString('base64')}` : undefined;
   const tenantBSecret = tenantIsolation ? `whsec_${randomBytes(32).toString('base64')}` : undefined;
   const receiver = await startMock({ secret, previousSecret, retiredSecret, tenantBSecret,
-    dedupe: lostAck || retryMatrix || concurrency || identityConflicts || asyncAck || keyRotation || tenantIsolation || versionOrder || !broken,
+    dedupe: lostAck || retryMatrix || concurrency || identityConflicts || asyncAck || keyRotation || tenantIsolation || versionOrder || resignedRetries || !broken,
     unsafeForgetLostAckDedupe: lostAck && broken,
     unsafeForgetCommitted503Dedupe: retryMatrix && broken,
     unsafeCoalesceDistinctEvents: concurrency && broken,
@@ -47,7 +48,8 @@ async function main(args) {
     unsafeAsyncAckRequeueReplay: asyncAck && broken,
     unsafeCommitRetiredDuplicateBeforeReject: keyRotation && broken,
     unsafeGlobalTenantDedupe: tenantIsolation && broken,
-    unsafeCommitStaleVersionBeforeReject: versionOrder && broken });
+    unsafeCommitStaleVersionBeforeReject: versionOrder && broken,
+    unsafeRacyResignedDuplicate: resignedRetries && broken });
   let directory;
   let configWritten = false;
   try {
@@ -63,7 +65,9 @@ async function main(args) {
         { ...receiver.config, asyncAckDelivery: true } : keyRotation ?
         { ...receiver.config, secretRotation: true, rejectRetiredKeyDuplicate: true } : tenantIsolation ?
         { ...receiver.config, tenantScopedEventIds: true } : versionOrder ?
-        { ...receiver.config, versionedOutOfOrderUpdates: true } : receiver.config;
+        { ...receiver.config, versionedOutOfOrderUpdates: true } : resignedRetries ?
+        { ...receiver.config, resignedDuplicateDelivery: true,
+          concurrentResignedDuplicateDelivery: true } : receiver.config;
     await writeFile(configPath, JSON.stringify(config), { flag: 'wx' });
     configWritten = true;
     const cli = fileURLToPath(new URL('../bin/wfl.mjs', import.meta.url));
@@ -89,6 +93,8 @@ async function main(args) {
         '--require-scenario', 'retired_key_cached_duplicate');
       if (tenantIsolation) cliArgs.push('--require-scenario', 'tenant_scoped_signed_event_ids');
       if (versionOrder) cliArgs.push('--require-scenario', 'versioned_out_of_order_update');
+      if (resignedRetries) cliArgs.push('--require-scenario', 'resigned_duplicate_delivery',
+        '--require-scenario', 'concurrent_resigned_duplicate_delivery');
       const child = spawn(process.execPath, cliArgs, {
         env, stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true,
       });
