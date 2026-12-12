@@ -396,6 +396,22 @@ real CLI, and writes its XML as UTF-8 without shell redirection. Choose a new
 report path with an existing parent directory; an existing report is never
 overwritten. Setup or artifact-write errors exit 2 and may leave no new report.
 
+To collect all three CI report formats from one independent receiver run:
+
+```sh
+node examples/ci-report.mjs --report-dir healthy-reports
+node examples/ci-report.mjs --report-dir broken-reports --broken
+```
+
+Each new directory contains `report.json`, `report.xml` (JUnit), and
+`report.sarif`, with matching scenario coverage and verdicts from the same
+six checks. The healthy example exits 0; the deliberately broken example
+exits 1 and preserves the failed contract evidence in all three formats.
+Use a new directory in an existing writable parent; reusing a directory
+exits 2 without replacing existing reports. Archive the directory even if the
+verification step fails. Incomplete CLI executions may preserve only the
+JUnit and SARIF execution-error reports, not a JSON receiver verdict.
+
 Copy [`examples/ci-report.mjs`](examples/ci-report.mjs) into your local CI
 integration, adapting the receiver lifecycle, observer and required scenario
 IDs. Collect the report artifact even on a failed verification step, without
@@ -585,8 +601,8 @@ Incomplete runs instead emit one `execution` testcase with `<error>`, no
 receiver-failure claim, and exit code 2. Exit codes 0/1/2 and the default JSON
 mode remain unchanged. XML never contains signing keys, payloads, local URLs,
 or arbitrary observer-provided strings; the exported count is still solely
-receiver-reported. The CLI does not write files or upload reports; redirect
-stdout to a local artifact file if your CI expects a path.
+receiver-reported. Use `--output` or `--report-dir` to save local artifacts
+directly; the CLI does not upload reports.
 
 ### Optional HTTP keep-alive connection isolation and cross-connection replay
 

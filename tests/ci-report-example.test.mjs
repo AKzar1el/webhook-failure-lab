@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, writeFile, unlink, rmdir } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, writeFile, unlink, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -71,3 +71,45 @@ test('CI example rejects invalid arguments and never replaces an existing report
     await rmdir(directory);
   }
 });
+
+for (const broken of [false, true]) {
+  test(`CI example exports one consistent ${broken ? 'failing' : 'passing'} report bundle`, async t => {
+    const root = await mkdtemp(join(tmpdir(), 'wfl-ci-example-bundle-'));
+    const directory = join(root, 'CI evidence');
+    const files = ['report.json', 'report.sarif', 'report.xml'];
+    const absent = error => { if (error.code !== 'ENOENT') throw error; };
+    t.after(async () => {
+      for (const file of files) await unlink(join(directory, file)).catch(absent);
+      await rmdir(directory).catch(absent);
+      await rmdir(root);
+    });
+    const args = ['--report-dir', directory, ...(broken ? ['--broken'] : [])];
+    const result = await run(...args).then(value => ({ ...value, code: 0 }), error => error);
+    assert.equal(result.code, broken ? 1 : 0, result.stderr);
+    assert.equal(result.stdout, '');
+    assert.equal(result.stderr, '');
+    assert.deepEqual((await readdir(directory)).sort(), files);
+    const artifacts = await Promise.all(files.map(file => readFile(join(directory, file), 'utf8')));
+    const [json, sarifText, junit] = artifacts;
+    const report = JSON.parse(json);
+    const sarif = JSON.parse(sarifText).runs[0];
+    const failures = report.scenarios.filter(scenario => !scenario.passed).map(scenario => scenario.scenario);
+    assert.equal(report.success, !broken);
+    assert.equal(report.scenarios.length, 6);
+    assert.ok(report.coverage.includes('concurrent_duplicate_delivery'));
+    assert.ok(report.coverage.includes('concurrent_distinct_delivery'));
+    assert.deepEqual(sarif.properties.coverage, report.coverage);
+    assert.equal(sarif.invocations[0].executionSuccessful, true);
+    assert.deepEqual(sarif.results.map(finding => finding.ruleId), failures.map(id => `WFL_${id.toUpperCase()}`));
+    assert.match(junit, new RegExp(`<testsuites tests="6" failures="${failures.length}" errors="0">`));
+    if (broken) {
+      assert.ok(failures.includes('duplicate_delivery'));
+      assert.ok(failures.includes('concurrent_duplicate_delivery'));
+    } else assert.deepEqual(failures, []);
+    for (const artifact of artifacts) assert.doesNotMatch(artifact, privateData);
+
+    // Reusing a path must not replace any evidence from the original execution.
+    await assert.rejects(run(...args), error => error.code === 2 && /CI example execution failed/.test(error.stderr));
+    assert.deepEqual(await Promise.all(files.map(file => readFile(join(directory, file), 'utf8'))), artifacts);
+  });
+}
