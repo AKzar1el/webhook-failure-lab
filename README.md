@@ -309,6 +309,25 @@ The four baseline checks still pass. This uses the same real process-recovery
 controller and synthetic local state as the default example, not production
 workers or a claim of external exactly-once processing.
 
+For a CI job covering both sides of the commit boundary, use a fresh report
+directory (its parent must exist):
+
+```sh
+node examples/crash-recovery.mjs --ci-dir recovery-reports
+node examples/crash-recovery.mjs --ci-dir broken-recovery-reports --broken
+```
+
+Each command runs two independent process-recovery checks and writes UTF-8
+JUnit artifacts `postcommit.xml` and `precommit.xml` directly, without shell
+redirection. The healthy run exits 0; the broken run exits 1 with a contract
+failure in each report. An incomplete check produces a JUnit execution error
+and exit 2, which takes precedence over contract failures. Both checks are
+attempted even if the first fails. Archive both files even on a nonzero exit
+and inspect them as separate reports (their baseline test names overlap).
+An existing directory is rejected rather than overwritten; `--ci-dir` cannot
+be combined with `--format` or `--precommit-race`. This remains a synthetic
+loopback example, not a production receiver controller.
+
 ## Integrate a local receiver
 
 1. Run the application under test **locally** with the Standard Webhooks `whsec_` test secret from `WFL_SECRET`. Use a random synthetic key distinct from production credentials.
