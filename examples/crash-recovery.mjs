@@ -1,7 +1,7 @@
 // Local-only programmatic example. Never run this controller against a deployed receiver.
 import { fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, unlink, rmdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, unlink, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -98,28 +98,62 @@ function parseArgs(args) {
   let broken = false;
   let precommitRace = false;
   let format;
+  let ciDir;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--broken' && !broken) broken = true;
     else if (args[i] === '--precommit-race' && !precommitRace) precommitRace = true;
     else if (args[i] === '--format' && format === undefined &&
       ['json', 'junit', 'sarif'].includes(args[i + 1])) format = args[++i];
+    else if (args[i] === '--ci-dir' && ciDir === undefined &&
+      args[i + 1] && !args[i + 1].startsWith('-')) ciDir = args[++i];
     else return null;
   }
-  return { broken, precommitRace, format: format ?? 'json' };
+  if (ciDir !== undefined && (precommitRace || format !== undefined)) return null;
+  return { broken, precommitRace, ciDir, format: format ?? 'json' };
+}
+
+async function runCiMatrix({ ciDir, broken }) {
+  // A fresh directory and exclusive file creation preserve earlier evidence.
+  await mkdir(ciDir);
+  let exitCode = 0;
+  for (const [file, precommitRace] of [['postcommit.xml', false], ['precommit.xml', true]]) {
+    let report;
+    try {
+      const result = await verifyCrashRecovery({ broken, precommitRace });
+      report = toJunit(result);
+      if (!result.success) exitCode = Math.max(exitCode, 1);
+    } catch {
+      report = toJunitExecutionError();
+      exitCode = 2;
+      console.error('A recovery check could not complete; see its JUnit execution error');
+    }
+    try {
+      await writeFile(join(ciDir, file), report, { encoding: 'utf8', flag: 'wx' });
+    } catch {
+      exitCode = 2;
+      console.error('Could not save a recovery report');
+    }
+  }
+  return exitCode;
 }
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (!options) {
-    console.error('Usage: node examples/crash-recovery.mjs [--precommit-race] [--broken] [--format json|junit|sarif]');
+    console.error('Usage: node examples/crash-recovery.mjs [--broken] [--precommit-race] [--format json|junit|sarif] or [--broken] --ci-dir <new-directory>');
     return 2;
   }
   try {
+    if (options.ciDir !== undefined) return await runCiMatrix(options);
     const result = await verifyCrashRecovery(options);
     console.log(options.format === 'junit' ? toJunit(result) :
       JSON.stringify(options.format === 'sarif' ? toSarif(result) : result, null, 2));
     return result.success ? 0 : 1;
   } catch {
+    if (options.ciDir !== undefined) {
+      console.error('Recovery CI matrix could not start: use a new writable directory with an existing parent');
+      return 2;
+    }
     if (options.format === 'junit') console.log(toJunitExecutionError());
     if (options.format === 'sarif') console.log(JSON.stringify(toSarifExecutionError(), null, 2));
     console.error('Recovery example could not complete: check local Node.js and loopback availability');
