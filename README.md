@@ -290,6 +290,25 @@ process controller, power-loss durability test, or proof of external effects.
 Use the callback pattern with your own disposable local receiver rather than
 deploying the fixture.
 
+To reproduce the other side of the commit boundary, with four workers
+retrying the same signed event concurrently after a pre-commit crash:
+
+```sh
+node examples/crash-recovery.mjs --precommit-race
+node examples/crash-recovery.mjs --precommit-race --broken --format junit > precommit-race.xml
+node examples/crash-recovery.mjs --precommit-race --broken --format sarif > precommit-race.sarif
+```
+
+The healthy receiver exits before either the effect or deduplication key is
+persisted. The new process acknowledges all four retries and a final replay;
+the recovery checkpoints are `[1, 1, 2, 2]`. With `--broken`, only the
+recovered process deliberately lets multiple requests pass the same stale
+deduplication lookup. Its observed count exceeds 2, so the
+`crash_before_commit_parallel_retries` scenario fails and the command exits 1.
+The four baseline checks still pass. This uses the same real process-recovery
+controller and synthetic local state as the default example, not production
+workers or a claim of external exactly-once processing.
+
 ## Integrate a local receiver
 
 1. Run the application under test **locally** with the Standard Webhooks `whsec_` test secret from `WFL_SECRET`. Use a random synthetic key distinct from production credentials.
