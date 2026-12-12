@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { startExampleReceiver } from './local-receiver.mjs';
@@ -9,10 +8,12 @@ const cli = fileURLToPath(new URL('../bin/wfl.mjs', import.meta.url));
 const exec = promisify(execFile);
 
 async function main(args) {
-  const [reportPath, mode] = args;
-  if (!reportPath || reportPath.startsWith('-') || args.length > 2 ||
+  const bundle = args[0] === '--report-dir';
+  const [reportPath, mode] = bundle ? args.slice(1) : args;
+  if (!reportPath || reportPath.startsWith('-') || args.length > (bundle ? 3 : 2) ||
       (mode !== undefined && mode !== '--broken')) {
-    console.error('Usage: node examples/ci-report.mjs <new-report.xml> [--broken]');
+    console.error('Usage: node examples/ci-report.mjs <new-report.xml> [--broken]\n' +
+      '       node examples/ci-report.mjs --report-dir <new-directory> [--broken]');
     return 2;
   }
 
@@ -26,7 +27,9 @@ async function main(args) {
     if (process.platform === 'win32' && process.env.SystemRoot) {
       env.SystemRoot = process.env.SystemRoot;
     }
-    const pending = exec(process.execPath, [cli, 'run', '-', '--format', 'junit',
+    // Let the real CLI reserve the artifact destination and serialize one run.
+    const output = bundle ? ['--report-dir', reportPath] : ['--format', 'junit', '--output', reportPath];
+    const pending = exec(process.execPath, [cli, 'run', '-', ...output,
       '--require-scenario', 'concurrent_duplicate_delivery',
       '--require-scenario', 'concurrent_distinct_delivery'],
     { env, timeout: 20000, windowsHide: true });
@@ -41,12 +44,7 @@ async function main(args) {
         }
         throw error;
       });
-    if (!stdout?.startsWith('<?xml ') || !stdout.trimEnd().endsWith('</testsuites>')) {
-      throw new Error('No complete JUnit report');
-    }
-    // Preserve the CLI's actual report on failure, without shell-dependent
-    // redirection encoding or overwriting an earlier run's evidence.
-    await writeFile(reportPath, stdout, { encoding: 'utf8', flag: 'wx' });
+    if (code === 2 || stdout !== '') throw new Error('CLI report execution failed');
     return code;
   } finally {
     await receiver.stop();
