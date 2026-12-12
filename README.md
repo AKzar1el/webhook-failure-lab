@@ -243,6 +243,28 @@ the demo cannot silently omit them. This is a synthetic loopback race,
 not proof of exhaustive atomicity or independently observed external
 effects.
 
+To reproduce a delayed creation replay that reverses an already activated resource:
+
+```sh
+node scripts/demo.mjs --dependency-order
+node scripts/demo.mjs --dependency-order --broken --format junit > dependency-order.xml
+node scripts/demo.mjs --dependency-order --broken --format sarif > dependency-order.sarif
+```
+
+The healthy run passes six checks. It first rejects activation before creation
+(HTTP 409), accepts creation, and accepts the identical activation retry.
+For a separate resource, it accepts creation and activation, then acknowledges
+the original creation replay without changing the activated state or effect count.
+The second scenario has statuses `[200, 200, 200]`, counts `[4, 5, 5]`
+and states `["created", "activated", "activated"]`.
+
+The broken receiver reapplies that old creation, despite returning the same
+successful statuses. Counts become `[4, 5, 6]` and the final state is
+`created`. Only `delayed_creation_replay_after_activation` fails; the real
+CLI exits 1 in JSON, JUnit and SARIF modes. Both lifecycle scenarios are
+required so they cannot silently be omitted. This is a local synthetic
+contract, not proof of provider ordering or durable external effects.
+
 ### Try real local process recovery with the programmatic API
 
 ```sh
