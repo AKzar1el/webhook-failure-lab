@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, readdir, unlink, rmdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -398,6 +401,71 @@ test('async acknowledgement demo rejects repeated and incompatible modes', async
     ...['--lost-ack', '--timeouts', '--retry-matrix', '--concurrency', '--identity-conflicts'].flatMap(mode =>
       [['--async-ack', mode], [mode, '--async-ack']])]) {
     await assert.rejects(demo(args), error => {
+      assert.equal(error.code, 2);
+      assert.equal(error.stdout, '');
+      assert.match(error.stderr, /Usage:/);
+      return true;
+    });
+  }
+});
+
+const cachedAuthDemo = (...args) => demo(['--cached-auth', ...args]);
+const cachedAuthScenarios = ['tampered_duplicate_signature', 'unsigned_cached_duplicate',
+  'stale_cached_duplicate_signature', 'future_cached_duplicate_signature'];
+
+for (const broken of [false, true]) {
+  test(`cached authentication demo saves one ${broken ? 'failing' : 'passing'} CI bundle`, async t => {
+    const root = await mkdtemp(join(tmpdir(), 'wfl-cached-auth-'));
+    const directory = join(root, 'reports');
+    const files = ['report.json', 'report.sarif', 'report.xml'];
+    const absent = error => { if (error.code !== 'ENOENT') throw error; };
+    t.after(async () => {
+      for (const file of files) await unlink(join(directory, file)).catch(absent);
+      await rmdir(directory).catch(absent);
+      await rmdir(root);
+    });
+    const args = ['--report-dir', directory, ...(broken ? ['--broken'] : [])];
+    const result = await cachedAuthDemo(...args).then(value => ({ ...value, code: 0 }), error => error);
+    assert.equal(result.code, broken ? 1 : 0, result.stderr);
+    assert.equal(result.stdout, '');
+    assert.equal(result.stderr, '');
+    assert.deepEqual((await readdir(directory)).sort(), files);
+    const artifacts = await Promise.all(files.map(file => readFile(join(directory, file), 'utf8')));
+    const [json, sarifText, junit] = artifacts;
+    const report = JSON.parse(json);
+    const sarif = JSON.parse(sarifText).runs[0];
+    assert.equal(report.success, !broken);
+    assert.equal(report.scenarios.length, 8);
+    assert.deepEqual(report.coverage.slice(-4), cachedAuthScenarios);
+    const failures = report.scenarios.filter(scenario => !scenario.passed).map(scenario => scenario.scenario);
+    assert.deepEqual(failures, broken ? [cachedAuthScenarios[3]] : []);
+    const cached = report.scenarios.slice(-4);
+    for (const [index, scenario] of cached.entries()) {
+      const count = index + 2;
+      assert.deepEqual(scenario.httpStatuses, index === 1 ? [200, 401, 200] : [200, 401]);
+      assert.deepEqual(scenario.observedCounts, index === 1 ? [count, count, count] :
+        [count, count + Number(broken && index === 3)]);
+    }
+    assert.deepEqual(sarif.properties.coverage, report.coverage);
+    assert.equal(sarif.invocations[0].executionSuccessful, true);
+    assert.deepEqual(sarif.results.map(finding => finding.ruleId), failures.map(id => `WFL_${id.toUpperCase()}`));
+    assert.match(junit, new RegExp(`<testsuites tests="8" failures="${failures.length}" errors="0">`));
+    if (broken) {
+      assert.match(junit, /name="future_cached_duplicate_signature">\s*<failure type="receiver-contract">/);
+      assert.match(junit, /&quot;observedCounts&quot;:\[5,6\]/);
+      assert.match(sarif.results[0].message.text, /"observedCounts":\[5,6\]/);
+    }
+    for (const artifact of artifacts) assert.doesNotMatch(artifact, /whsec_|webhook-signature|127\.0\.0\.1/);
+    await assert.rejects(cachedAuthDemo(...args), error => error.code === 2);
+    assert.deepEqual(await Promise.all(files.map(file => readFile(join(directory, file), 'utf8'))), artifacts);
+  });
+}
+
+test('cached authentication demo rejects conflicting modes and report options', async () => {
+  for (const args of [['--cached-auth'], ['--concurrency'], ['--report-dir'],
+    ['--format', 'json', '--report-dir', 'unused'], ['--report-dir', 'unused', '--format', 'junit'],
+    ['--report-dir', 'unused', '--report-dir', 'unused']]) {
+    await assert.rejects(cachedAuthDemo(...args), error => {
       assert.equal(error.code, 2);
       assert.equal(error.stdout, '');
       assert.match(error.stderr, /Usage:/);

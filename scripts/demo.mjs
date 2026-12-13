@@ -10,17 +10,21 @@ async function main(args) {
   let broken = false;
   let mode;
   let format;
+  let reportDir;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--broken' && !broken) {
       broken = true;
-    } else if (['--lost-ack', '--timeouts', '--retry-matrix', '--concurrency', '--identity-conflicts', '--async-ack', '--key-rotation', '--tenant-isolation', '--version-order', '--resigned-retries', '--dependency-order'].includes(args[i]) &&
+    } else if (['--lost-ack', '--timeouts', '--retry-matrix', '--concurrency', '--identity-conflicts', '--async-ack', '--key-rotation', '--tenant-isolation', '--version-order', '--resigned-retries', '--dependency-order', '--cached-auth'].includes(args[i]) &&
         mode === undefined) {
       mode = args[i];
-    } else if (args[i] === '--format' && format === undefined &&
+    } else if (args[i] === '--format' && format === undefined && reportDir === undefined &&
         ['json', 'sarif', 'junit'].includes(args[i + 1])) {
       format = args[++i];
+    } else if (args[i] === '--report-dir' && reportDir === undefined && format === undefined &&
+        args[i + 1] && !args[i + 1].startsWith('-')) {
+      reportDir = args[++i];
     } else {
-      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack|--timeouts|--retry-matrix|--concurrency|--identity-conflicts|--async-ack|--key-rotation|--tenant-isolation|--version-order|--resigned-retries|--dependency-order] [--format json|sarif|junit]');
+      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack|--timeouts|--retry-matrix|--concurrency|--identity-conflicts|--async-ack|--key-rotation|--tenant-isolation|--version-order|--resigned-retries|--dependency-order|--cached-auth] [--format json|sarif|junit | --report-dir NEW_DIR]');
       return 2;
     }
   }
@@ -36,12 +40,13 @@ async function main(args) {
   const versionOrder = mode === '--version-order';
   const resignedRetries = mode === '--resigned-retries';
   const dependencyOrder = mode === '--dependency-order';
+  const cachedAuth = mode === '--cached-auth';
   const secret = `whsec_${randomBytes(32).toString('base64')}`;
   const previousSecret = keyRotation ? `whsec_${randomBytes(32).toString('base64')}` : undefined;
   const retiredSecret = keyRotation ? `whsec_${randomBytes(32).toString('base64')}` : undefined;
   const tenantBSecret = tenantIsolation ? `whsec_${randomBytes(32).toString('base64')}` : undefined;
   const receiver = await startMock({ secret, previousSecret, retiredSecret, tenantBSecret,
-    dedupe: lostAck || retryMatrix || concurrency || identityConflicts || asyncAck || keyRotation || tenantIsolation || versionOrder || resignedRetries || dependencyOrder || !broken,
+    dedupe: lostAck || retryMatrix || concurrency || identityConflicts || asyncAck || keyRotation || tenantIsolation || versionOrder || resignedRetries || dependencyOrder || cachedAuth || !broken,
     unsafeForgetLostAckDedupe: lostAck && broken,
     unsafeForgetCommitted503Dedupe: retryMatrix && broken,
     unsafeCoalesceDistinctEvents: concurrency && broken,
@@ -51,7 +56,8 @@ async function main(args) {
     unsafeGlobalTenantDedupe: tenantIsolation && broken,
     unsafeCommitStaleVersionBeforeReject: versionOrder && broken,
     unsafeRacyResignedDuplicate: resignedRetries && broken,
-    unsafeReapplyDelayedCreation: dependencyOrder && broken });
+    unsafeReapplyDelayedCreation: dependencyOrder && broken,
+    unsafeCommitFutureDuplicateBeforeReject: cachedAuth && broken });
   let directory;
   let configWritten = false;
   try {
@@ -71,7 +77,10 @@ async function main(args) {
         { ...receiver.config, resignedDuplicateDelivery: true,
           concurrentResignedDuplicateDelivery: true } : dependencyOrder ?
         { ...receiver.config, outOfOrderStateTransitions: true,
-          delayedCreationReplayAfterActivation: true } : receiver.config;
+          delayedCreationReplayAfterActivation: true } : cachedAuth ?
+        { ...receiver.config, rejectTamperedDuplicateSignature: true,
+          rejectUnsignedCachedDuplicate: true, rejectStaleDuplicateSignature: true,
+          rejectFutureDuplicateSignature: true } : receiver.config;
     await writeFile(configPath, JSON.stringify(config), { flag: 'wx' });
     configWritten = true;
     const cli = fileURLToPath(new URL('../bin/wfl.mjs', import.meta.url));
@@ -87,6 +96,7 @@ async function main(args) {
     return await new Promise((resolve, reject) => {
       const cliArgs = [cli, 'run', configPath];
       if (format !== undefined) cliArgs.push('--format', format);
+      if (reportDir !== undefined) cliArgs.push('--report-dir', reportDir);
       if (concurrency) cliArgs.push('--require-scenario', 'concurrent_duplicate_delivery',
         '--require-scenario', 'concurrent_distinct_delivery');
       if (identityConflicts) cliArgs.push('--require-scenario', 'concurrent_signed_event_id_collision',
@@ -101,6 +111,10 @@ async function main(args) {
         '--require-scenario', 'concurrent_resigned_duplicate_delivery');
       if (dependencyOrder) cliArgs.push('--require-scenario', 'out_of_order_state_transition',
         '--require-scenario', 'delayed_creation_replay_after_activation');
+      if (cachedAuth) cliArgs.push('--require-scenario', 'tampered_duplicate_signature',
+        '--require-scenario', 'unsigned_cached_duplicate',
+        '--require-scenario', 'stale_cached_duplicate_signature',
+        '--require-scenario', 'future_cached_duplicate_signature');
       const child = spawn(process.execPath, cliArgs, {
         env, stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true,
       });

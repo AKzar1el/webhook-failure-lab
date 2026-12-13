@@ -265,6 +265,33 @@ CLI exits 1 in JSON, JUnit and SARIF modes. Both lifecycle scenarios are
 required so they cannot silently be omitted. This is a local synthetic
 contract, not proof of provider ordering or durable external effects.
 
+To verify that cached event IDs never bypass authentication or freshness:
+
+```sh
+node scripts/demo.mjs --cached-auth
+node scripts/demo.mjs --cached-auth --report-dir cached-auth-healthy
+node scripts/demo.mjs --cached-auth --broken --report-dir cached-auth-broken
+```
+
+The healthy run passes eight checks: the four baseline contracts plus
+tampered-HMAC, unsigned, stale-timestamp and future-timestamp replays of
+previously accepted IDs. All four replay checks must run; each accepts the
+original signed delivery once, rejects the invalid replay without an extra
+effect, and the unsigned case also accepts a subsequent exact valid replay.
+
+The deliberately broken receiver commits an additional effect before rejecting
+the future-dated cached replay. The final HTTP statuses remain `[200, 401]`,
+but its observed counts are `[5, 6]` instead of `[5, 5]`. Only
+`future_cached_duplicate_signature` fails, with exit 1. This is a local,
+synthetic receiver contract, not evidence of external exactly-once behavior.
+
+`--report-dir NEW_DIR` works with any demo mode instead of `--format`. The
+actual CLI saves JSON, JUnit XML and SARIF evidence from the same execution;
+no stdout redirection or second receiver run is needed. Use a new directory
+in an existing writable parent. Reusing an existing directory or combining
+both report options exits 2, without overwriting existing evidence. Retain the
+report directory even on exit 1; exit 2 means execution/configuration failed.
+
 ### Try real local process recovery with the programmatic API
 
 ```sh
