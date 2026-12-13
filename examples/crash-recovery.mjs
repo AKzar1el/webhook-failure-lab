@@ -9,6 +9,20 @@ import { runLab } from '../src/run.mjs';
 import { toJunit, toJunitExecutionError } from '../src/junit.mjs';
 import { toSarif, toSarifExecutionError } from '../src/sarif.mjs';
 
+// Only fixed lifecycle labels may reach stderr; exception text can contain
+// temporary paths, local endpoints or signing material.
+class RecoveryExecutionError extends Error {
+  constructor(stage) {
+    super('Local recovery execution failed');
+    this.stage = stage;
+  }
+}
+
+function describeFailure(error) {
+  if (!(error instanceof RecoveryExecutionError)) return 'unknown-stage';
+  return error.stage + (error.cleanupStage ? `; cleanup also failed at ${error.cleanupStage}` : '');
+}
+
 async function within(promise, milliseconds) {
   let timer;
   try {
@@ -59,38 +73,55 @@ async function stopReceiver(receiver) {
 }
 
 async function verifyCrashRecovery({ broken, precommitRace }) {
-  const directory = await mkdtemp(join(tmpdir(), 'wfl-recovery-example-'));
-  const statePath = join(directory, 'durable.json');
-  const secret = `whsec_${randomBytes(32).toString('base64')}`;
-  let live;
+  let directory, statePath, live, failure;
+  let stage = 'temporary-state-setup';
   try {
+    directory = await mkdtemp(join(tmpdir(), 'wfl-recovery-example-'));
+    statePath = join(directory, 'durable.json');
+    const secret = `whsec_${randomBytes(32).toString('base64')}`;
+    stage = 'initial-receiver-readiness';
     live = launchReceiver(secret, statePath, { loseDedupe: broken && !precommitRace });
     const config = await readReady(live);
     // The runner never spawns or stops a process. This caller-owned controller
     // must establish the real crash, then return the new loopback configuration.
     const recoverReceiver = async () => {
+      stage = 'crash-observation';
       const previous = live;
       const { code, signal } = await within(previous.closed, 3000);
       const expectedExitCode = precommitRace ? 48 : 47;
       if (code !== expectedExitCode || signal !== null) throw new Error('Expected the synthetic crash');
+      stage = 'replacement-receiver-readiness';
       live = launchReceiver(secret, statePath, { raceOnRecovery: broken && precommitRace });
       const recovered = await readReady(live);
       if (live.child.pid === previous.child.pid) throw new Error('Expected a new receiver process');
+      stage = 'recovered-receiver-verification';
       return recovered;
     };
     const recoveryConfig = precommitRace ? { crashBeforeCommit: true, parallelCrashRecoveryRetries: 4 } :
       { crashAfterPersist: true };
     const expectedScenario = precommitRace ? 'crash_before_commit_parallel_retries' :
       'crash_after_persist_before_ack';
+    stage = 'initial-receiver-verification';
     const result = await runLab({ ...config, ...recoveryConfig }, { secret, recoverReceiver });
     if (!result.scenarios.some(({ scenario }) => scenario === expectedScenario)) {
       throw new Error('Required recovery scenario was not executed');
     }
     return result;
+  } catch {
+    failure = new RecoveryExecutionError(stage);
+    throw failure;
   } finally {
-    if (live) await stopReceiver(live);
-    await unlink(statePath).catch(error => { if (error.code !== 'ENOENT') throw error; });
-    await rmdir(directory);
+    let cleanupStage = 'receiver-shutdown';
+    try {
+      if (live) await stopReceiver(live);
+      cleanupStage = 'temporary-state-cleanup';
+      if (statePath) await unlink(statePath).catch(error => { if (error.code !== 'ENOENT') throw error; });
+      if (directory) await rmdir(directory);
+    } catch {
+      // Do not obscure an earlier lifecycle failure with a cleanup error.
+      if (failure) failure.cleanupStage = cleanupStage;
+      else throw new RecoveryExecutionError(cleanupStage);
+    }
   }
 }
 
@@ -122,16 +153,16 @@ async function runCiMatrix({ ciDir, broken }) {
       const result = await verifyCrashRecovery({ broken, precommitRace });
       report = toJunit(result);
       if (!result.success) exitCode = Math.max(exitCode, 1);
-    } catch {
+    } catch (error) {
       report = toJunitExecutionError();
       exitCode = 2;
-      console.error('A recovery check could not complete; see its JUnit execution error');
+      console.error(`${file}: recovery execution failed at ${describeFailure(error)}; see its JUnit execution error`);
     }
     try {
       await writeFile(join(ciDir, file), report, { encoding: 'utf8', flag: 'wx' });
     } catch {
       exitCode = 2;
-      console.error('Could not save a recovery report');
+      console.error(`${file}: could not save a recovery report`);
     }
   }
   return exitCode;
@@ -149,14 +180,14 @@ async function main() {
     console.log(options.format === 'junit' ? toJunit(result) :
       JSON.stringify(options.format === 'sarif' ? toSarif(result) : result, null, 2));
     return result.success ? 0 : 1;
-  } catch {
+  } catch (error) {
     if (options.ciDir !== undefined) {
       console.error('Recovery CI matrix could not start: use a new writable directory with an existing parent');
       return 2;
     }
     if (options.format === 'junit') console.log(toJunitExecutionError());
     if (options.format === 'sarif') console.log(JSON.stringify(toSarifExecutionError(), null, 2));
-    console.error('Recovery example could not complete: check local Node.js and loopback availability');
+    console.error(`Recovery example could not complete at ${describeFailure(error)}: check local Node.js and loopback availability`);
     return 2;
   }
 }

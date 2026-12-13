@@ -324,6 +324,12 @@ failure in each report. An incomplete check produces a JUnit execution error
 and exit 2, which takes precedence over contract failures. Both checks are
 attempted even if the first fails. Archive both files even on a nonzero exit
 and inspect them as separate reports (their baseline test names overlap).
+Retain stderr as well: execution errors identify the affected report and a
+fixed lifecycle stage (temporary state setup, initial or replacement receiver
+readiness/verification, crash observation, receiver shutdown, or state cleanup).
+If cleanup also fails, its stage is reported without replacing the original
+failure. These diagnostics omit exception text, local paths and signing keys;
+an execution error still establishes no receiver contract verdict.
 An existing directory is rejected rather than overwritten; `--ci-dir` cannot
 be combined with `--format` or `--precommit-race`. This remains a synthetic
 loopback example, not a production receiver controller.

@@ -71,3 +71,56 @@ test('CI recovery matrix rejects conflicting or missing options', async () => {
     });
   }
 });
+
+test('CI recovery matrix identifies execution stages without exposing local paths', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'wfl-recovery-error-'));
+  const directory = join(root, 'reports');
+  const unavailable = join(root, 'missing-temp');
+  const options = { timeout: 30000,
+    env: { ...process.env, TMPDIR: unavailable, TMP: unavailable, TEMP: unavailable } };
+  try {
+    await assert.rejects(promisify(execFile)(process.execPath,
+      ['examples/crash-recovery.mjs', '--ci-dir', directory], options), error => {
+      assert.equal(error.code, 2);
+      assert.match(error.stderr, /postcommit.*temporary-state-setup/);
+      assert.match(error.stderr, /precommit.*temporary-state-setup/);
+      assert.doesNotMatch(error.stderr, privateData);
+      assert.ok(!error.stderr.includes(root));
+      return true;
+    });
+    for (const file of ['postcommit.xml', 'precommit.xml']) {
+      const report = await readFile(join(directory, file), 'utf8');
+      assert.match(report, /<testsuites tests="1" failures="0" errors="1">/);
+      assert.match(report, /no contract verdict established/);
+      assert.doesNotMatch(report, privateData);
+      assert.ok(!report.includes(root));
+    }
+    for (const format of ['json', 'junit', 'sarif']) {
+      await assert.rejects(promisify(execFile)(process.execPath,
+        ['examples/crash-recovery.mjs', '--format', format], options), error => {
+        assert.equal(error.code, 2);
+        assert.match(error.stderr, /temporary-state-setup/);
+        assert.doesNotMatch(error.stdout + error.stderr, privateData);
+        assert.ok(!(error.stdout + error.stderr).includes(root));
+        if (format === 'json') assert.equal(error.stdout, '');
+        else if (format === 'junit') assert.match(error.stdout, /<testsuites tests="1" failures="0" errors="1">/);
+        else {
+          const report = JSON.parse(error.stdout).runs[0];
+          assert.equal(report.invocations[0].executionSuccessful, false);
+          assert.deepEqual(report.results, []);
+        }
+        return true;
+      });
+    }
+  } finally {
+    for (const file of ['postcommit.xml', 'precommit.xml']) {
+      await unlink(join(directory, file)).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+    }
+    await rmdir(directory).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    await rmdir(root);
+  }
+});
