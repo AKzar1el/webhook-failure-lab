@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { execFile, fork } from 'node:child_process';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -142,7 +142,11 @@ async function withCrashReceiver({
       assert.notEqual(live.child.pid, oldPid, 'Recovery must launch a new OS process');
       return live.config;
     };
-    return await fn(config, recoverReceiver);
+    const readDurableState = async () => ({
+      processedCount: JSON.parse(await readFile(statePath, 'utf8')).processedCount,
+      files: await readdir(directory),
+    });
+    return await fn(config, recoverReceiver, readDurableState);
   } finally {
     if (live) await stopRestartReceiver(live.child);
     await rm(directory, { recursive: true, force: true });
@@ -687,7 +691,7 @@ test('postpersist parallel retries preserve one committed effect after a real re
 
 test('postpersist parallel retries detect a lost durable dedupe record and recovery race', async () => {
   await withCrashReceiver({ forgetDedupeOnRecovery: true, raceOnRecovery: true },
-    async (config, recoverReceiver) => {
+    async (config, recoverReceiver, readDurableState) => {
       const result = await runLab({ ...config, crashAfterPersist: true,
         parallelCrashRecoveryRetries: 4 }, { secret, recoverReceiver });
       assert.equal(result.success, false);
@@ -695,6 +699,11 @@ test('postpersist parallel retries detect a lost durable dedupe record and recov
       assert.equal(crash.scenario, 'crash_after_persist_parallel_retries');
       assert.equal(crash.observedCounts[1], 2);
       assert.ok(crash.observedCounts[2] > 2);
+      assert.deepEqual(crash.retryHttpStatuses, [200, 200, 200, 200]);
+      assert.equal(crash.replayHttpStatus, 200);
+      assert.deepEqual(await readDurableState(), {
+        processedCount: crash.observedCounts.at(-1), files: ['durable.json'],
+      });
       assert.equal(crash.passed, false);
       assert.deepEqual(crash.expectedCounts, [1, 2, 2, 2]);
       assert.match(toJunit(result), /&quot;expectedCounts&quot;:\[1,2,2,2\]/);
@@ -811,13 +820,18 @@ test('parallel recovered retries after a real precommit crash commit exactly onc
 
 test('parallel recovery catches a check-before-write deduplication race in a restarted receiver', async () => {
   await withCrashReceiver({ beforeCommit: true, raceOnRecovery: true },
-    async (config, recoverReceiver) => {
+    async (config, recoverReceiver, readDurableState) => {
       const result = await runLab({ ...config, crashBeforeCommit: true,
         parallelCrashRecoveryRetries: 4 }, { secret, recoverReceiver });
       assert.equal(result.success, false);
       const crash = result.scenarios.at(-1);
       assert.equal(crash.scenario, 'crash_before_commit_parallel_retries');
       assert.ok(crash.observedCounts[2] > crash.expectedProcessedCount);
+      assert.deepEqual(crash.retryHttpStatuses, [200, 200, 200, 200]);
+      assert.equal(crash.replayHttpStatus, 200);
+      assert.deepEqual(await readDurableState(), {
+        processedCount: crash.observedCounts.at(-1), files: ['durable.json'],
+      });
       assert.equal(crash.passed, false);
       assert.deepEqual(crash.expectedCounts, [1, 1, 2, 2]);
       assert.match(toJunit(result), /&quot;expectedCounts&quot;:\[1,1,2,2\]/);

@@ -28,14 +28,22 @@ let processedCount = persisted.processedCount;
 const seen = new Set(process.env.WFL_TEST_FORGET_DEDUPE === '1' ? [] : persisted.seenIds);
 const receiverInstanceId = `${process.pid}:${randomUUID()}`;
 const waitingRacyRetries = [];
+let persistence = Promise.resolve();
 
-async function persist({ omitSeenId, omitCount = false } = {}) {
+function persist({ omitSeenId, omitCount = false } = {}) {
   const staged = `${statePath}.${process.pid}.${randomUUID()}.tmp`;
-  await writeFile(staged, JSON.stringify({
+  const snapshot = JSON.stringify({
     processedCount: processedCount - (omitCount ? 1 : 0),
     seenIds: [...seen].filter((id) => id !== omitSeenId),
-  }), { flag: 'w' });
-  await rename(staged, statePath);
+  });
+  // Preserve the deliberately racy dedupe lookup, but commit each resulting
+  // effect snapshot in order. Concurrent renames can overwrite newer counts
+  // or leave orphan staging files on Windows, obscuring the intended verdict.
+  persistence = persistence.then(async () => {
+    await writeFile(staged, snapshot, { flag: 'wx' });
+    await rename(staged, statePath);
+  });
+  return persistence;
 }
 
 const server = createServer(async (req, res) => {
