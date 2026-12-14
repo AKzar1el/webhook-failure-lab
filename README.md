@@ -383,6 +383,27 @@ An execution/configuration error or conflicting mode exits 2. These checks
 model a strict synthetic receiver policy and observed local effects, not
 universal provider behavior or durable exactly-once processing.
 
+To verify HTTP method and representation rejection without losing corrected deliveries:
+
+```sh
+node scripts/demo.mjs --http-contract-recovery
+node scripts/demo.mjs --http-contract-recovery --broken --report-dir http-contract-broken
+```
+
+The healthy run passes seven checks, including signed JSON with a wrong media
+type (`415`), a wrong HTTP method (`405` with `Allow: POST`), and a false gzip
+declaration (`415`). Each rejection must leave the observed count unchanged;
+correcting the unsigned HTTP metadata must commit the same signed event once,
+and replaying it must add nothing.
+
+Broken mode incorrectly reserves the event ID when rejecting the unsupported
+encoding. The final probe returns the expected `[415, 200, 200]` statuses,
+but its counts remain `[3, 3, 3]` instead of `[3, 4, 4]`. The CLI exits 1
+and reports `unsupported_content_encoding_retry` in JSON, JUnit XML and SARIF
+from the same run. Retain the report bundle in CI; exit 2 is an execution or
+configuration error, not a receiver verdict. This synthetic contract does not
+prove production-side effects or universal provider HTTP behavior.
+
 ### Try real local process recovery with the programmatic API
 
 ```sh
