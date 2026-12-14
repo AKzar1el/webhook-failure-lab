@@ -14,7 +14,7 @@ async function main(args) {
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--broken' && !broken) {
       broken = true;
-    } else if (['--lost-ack', '--timeouts', '--retry-matrix', '--concurrency', '--identity-conflicts', '--async-ack', '--key-rotation', '--tenant-isolation', '--version-order', '--resigned-retries', '--dependency-order', '--cached-auth', '--gzip-recovery', '--aborted-uploads', '--payload-validation', '--wire-header-recovery', '--http-contract-recovery', '--transport-framing', '--delivery-identity'].includes(args[i]) &&
+    } else if (['--lost-ack', '--timeouts', '--retry-matrix', '--concurrency', '--identity-conflicts', '--async-ack', '--key-rotation', '--tenant-isolation', '--version-order', '--resigned-retries', '--dependency-order', '--cached-auth', '--gzip-recovery', '--aborted-uploads', '--payload-validation', '--wire-header-recovery', '--http-contract-recovery', '--transport-framing', '--delivery-identity', '--initial-auth-recovery'].includes(args[i]) &&
         mode === undefined) {
       mode = args[i];
     } else if (args[i] === '--format' && format === undefined && reportDir === undefined &&
@@ -24,7 +24,7 @@ async function main(args) {
         args[i + 1] && !args[i + 1].startsWith('-')) {
       reportDir = args[++i];
     } else {
-      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack|--timeouts|--retry-matrix|--concurrency|--identity-conflicts|--async-ack|--key-rotation|--tenant-isolation|--version-order|--resigned-retries|--dependency-order|--cached-auth|--gzip-recovery|--aborted-uploads|--payload-validation|--wire-header-recovery|--http-contract-recovery|--transport-framing|--delivery-identity] [--format json|sarif|junit | --report-dir NEW_DIR]');
+      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack|--timeouts|--retry-matrix|--concurrency|--identity-conflicts|--async-ack|--key-rotation|--tenant-isolation|--version-order|--resigned-retries|--dependency-order|--cached-auth|--gzip-recovery|--aborted-uploads|--payload-validation|--wire-header-recovery|--http-contract-recovery|--transport-framing|--delivery-identity|--initial-auth-recovery] [--format json|sarif|junit | --report-dir NEW_DIR]');
       return 2;
     }
   }
@@ -48,12 +48,13 @@ async function main(args) {
   const httpContractRecovery = mode === '--http-contract-recovery';
   const transportFraming = mode === '--transport-framing';
   const deliveryIdentity = mode === '--delivery-identity';
+  const initialAuthRecovery = mode === '--initial-auth-recovery';
   const secret = `whsec_${randomBytes(32).toString('base64')}`;
   const previousSecret = keyRotation ? `whsec_${randomBytes(32).toString('base64')}` : undefined;
   const retiredSecret = keyRotation ? `whsec_${randomBytes(32).toString('base64')}` : undefined;
   const tenantBSecret = tenantIsolation ? `whsec_${randomBytes(32).toString('base64')}` : undefined;
   const receiver = await startMock({ secret, previousSecret, retiredSecret, tenantBSecret,
-    dedupe: lostAck || retryMatrix || concurrency || identityConflicts || asyncAck || keyRotation || tenantIsolation || versionOrder || resignedRetries || dependencyOrder || cachedAuth || gzipRecovery || abortedUploads || payloadValidation || wireHeaderRecovery || httpContractRecovery || transportFraming || deliveryIdentity || !broken,
+    dedupe: lostAck || retryMatrix || concurrency || identityConflicts || asyncAck || keyRotation || tenantIsolation || versionOrder || resignedRetries || dependencyOrder || cachedAuth || gzipRecovery || abortedUploads || payloadValidation || wireHeaderRecovery || httpContractRecovery || transportFraming || deliveryIdentity || initialAuthRecovery || !broken,
     unsafeForgetLostAckDedupe: lostAck && broken,
     unsafeForgetCommitted503Dedupe: retryMatrix && broken,
     unsafeCoalesceDistinctEvents: concurrency && broken,
@@ -71,7 +72,8 @@ async function main(args) {
     unsafeCacheDuplicateContentEncoding: wireHeaderRecovery && broken,
     unsafePoisonUnsupportedEncodingDedupe: httpContractRecovery && broken,
     unsafeConnectionScopedDedupe: transportFraming && broken,
-    unsafeInheritedEventIdCache: deliveryIdentity && broken });
+    unsafeInheritedEventIdCache: deliveryIdentity && broken,
+    unsafeCacheRejectedSignature: initialAuthRecovery && broken });
   let directory;
   let configWritten = false;
   try {
@@ -110,7 +112,10 @@ async function main(args) {
           rejectWrongHttpMethodRetry: true, rejectUnsupportedContentEncodingRetry: true } : transportFraming ?
         { ...receiver.config, chunkedSignedUtf8Replay: true, keepAliveConnectionIsolation: true } : deliveryIdentity ?
         { ...receiver.config, distinctEventsSameResource: true, distinctIdsIdenticalBody: true,
-          caseSensitiveEventIds: true, prototypePropertyEventIds: true } : receiver.config;
+          caseSensitiveEventIds: true, prototypePropertyEventIds: true } : initialAuthRecovery ?
+        { ...receiver.config, rejectMissingSignatureRetry: true, rejectUnsupportedSignatureVersion: true,
+          rejectMissingTimestampRetry: true, rejectMissingEventIdRetry: true,
+          retryAfterRejectedSignature: true } : receiver.config;
     await writeFile(configPath, JSON.stringify(config), { flag: 'wx' });
     configWritten = true;
     const cli = fileURLToPath(new URL('../bin/wfl.mjs', import.meta.url));
@@ -168,6 +173,9 @@ async function main(args) {
       if (deliveryIdentity) cliArgs.push('--require-scenario', 'distinct_events_same_resource',
         '--require-scenario', 'distinct_ids_identical_signed_body', '--require-scenario',
         'case_sensitive_event_ids', '--require-scenario', 'prototype_property_event_ids');
+      if (initialAuthRecovery) cliArgs.push('--require-scenario', 'missing_signature_retry',
+        '--require-scenario', 'unsupported_signature_version_retry', '--require-scenario', 'missing_timestamp_retry',
+        '--require-scenario', 'missing_event_id_retry', '--require-scenario', 'retry_after_rejected_signature');
       const child = spawn(process.execPath, cliArgs, {
         env, stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true,
       });
