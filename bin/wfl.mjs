@@ -29,6 +29,7 @@ function parseArguments(args) {
   let format;
   let output;
   let reportDir;
+  let matchPlan;
   const required = [];
   for (let i = 0; i < flags.length; i++) {
     const flag = flags[i];
@@ -47,12 +48,15 @@ function parseArguments(args) {
       const id = flags[++i];
       if (!id || id.startsWith('--')) return null;
       required.push(id);
+    } else if (flag === '--match-plan' && bundleChecking && matchPlan === undefined) {
+      matchPlan = flags[++i];
+      if (!matchPlan || matchPlan.startsWith('-')) return null;
     } else {
       return null;
     }
   }
   if (reportDir !== undefined && (format !== undefined || output !== undefined)) return null;
-  return { path, checking, bundleChecking, planning, format: format ?? 'json', required, output, reportDir };
+  return { path, checking, bundleChecking, planning, format: format ?? 'json', required, output, reportDir, matchPlan };
 }
 
 async function checkReportOutput(path) {
@@ -114,14 +118,14 @@ async function main() {
     console.error('Usage: webhook-failure-lab run <local-config.json|-> [--format json|sarif|junit] [--output NEW_FILE] [--require-scenario ID]...\n' +
       '       webhook-failure-lab run <local-config.json|-> --report-dir NEW_DIR [--require-scenario ID]...\n' +
       '       webhook-failure-lab check-config <local-config.json|-> [--plan] [--require-scenario ID]...\n' +
-      '       webhook-failure-lab check-bundle <existing-report-dir> [--require-scenario ID]...\n' +
+      '       webhook-failure-lab check-bundle <existing-report-dir> [--match-plan PLAN_FILE] [--require-scenario ID]...\n' +
       '       webhook-failure-lab list-scenarios');
     return 2;
   }
-  const { path, checking, bundleChecking, planning, format, required, output, reportDir } = parsed;
+  const { path, checking, bundleChecking, planning, format, required, output, reportDir, matchPlan } = parsed;
   if (bundleChecking) {
     try {
-      const summary = await checkBundle(path, required);
+      const summary = await checkBundle(path, required, matchPlan);
       console.log(JSON.stringify(summary));
       if (summary.executionSuccessful === false) return 2;
       return summary.success ? 0 : 1;
