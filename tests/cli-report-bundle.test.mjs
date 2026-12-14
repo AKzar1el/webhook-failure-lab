@@ -51,7 +51,7 @@ for (const broken of [false, true]) {
       assert.equal(planned.code, 0, planned.stderr);
       await writeFile(plan, planned.stdout);
       const result = await run('run', config, '--report-dir', directory,
-        '--require-scenario', 'duplicate_json_data_key_retry');
+        '--match-plan', plan, '--require-scenario', 'duplicate_json_data_key_retry');
       assert.equal(result.code, broken ? 1 : 0, result.stderr);
       assert.equal(result.stdout, '');
       assert.deepEqual((await readdir(directory)).sort(), files);
@@ -122,7 +122,7 @@ for (const broken of [false, true]) {
         assert.equal(invalidFlag.code, 2);
         assert.match(invalidFlag.stderr, /Usage:/);
       }
-      const invalidRun = await run('run', config, '--match-plan', plan);
+      const invalidRun = await run('check-config', config, '--match-plan', plan);
       assert.equal(invalidRun.code, 2);
       assert.match(invalidRun.stderr, /Usage:/);
     }
@@ -172,6 +172,44 @@ for (const broken of [false, true]) {
     }
   });
 }
+
+test('run rejects stale or invalid scenario plans before receiver effects', async t => {
+  const { config, plan, directory } = await fixture(t);
+  const receiver = await startMock({ secret });
+  try {
+    await writeFile(config, JSON.stringify({ ...receiver.config, rejectDuplicateJsonDataKey: true }));
+    const planned = await run('check-config', config, '--plan');
+    assert.equal(planned.code, 0, planned.stderr);
+    const original = JSON.parse(planned.stdout);
+    await writeFile(config, JSON.stringify(receiver.config));
+    await writeFile(plan, planned.stdout);
+    const mismatch = await run('run', config, '--match-plan', plan, '--report-dir', directory);
+    assert.equal(mismatch.code, 2);
+    assert.equal(mismatch.stdout, '');
+    assert.match(mismatch.stderr, /coverage does not match planned scenarios/);
+    assert.deepEqual((await readdir(directory)).sort(), ['report.sarif', 'report.xml']);
+    const checked = await check(directory);
+    assert.equal(checked.code, 2);
+    assert.deepEqual(JSON.parse(checked.stdout), { bundleConsistent: true,
+      executionSuccessful: false, coverage: [] });
+    // Missing, malformed and reordered plans are input errors, not verdicts.
+    for (const [contents, diagnostic] of [
+      ['PRIVATE_SYNTHETIC_PLAN', /Invalid plan/],
+      [JSON.stringify({ ...original, plannedScenarios: original.plannedScenarios.slice(0, -1).reverse() }), /coverage does not match/],
+      [null, /Cannot read plan file/],
+    ]) {
+      if (contents === null) await unlink(plan);
+      else await writeFile(plan, contents);
+      const rejected = await run('run', config, '--match-plan', plan);
+      assert.equal(rejected.code, 2);
+      assert.equal(rejected.stdout, '');
+      assert.match(rejected.stderr, diagnostic);
+      assert.doesNotMatch(rejected.stderr, /PRIVATE_SYNTHETIC_PLAN|whsec_/);
+    }
+    const state = await fetch(receiver.config.observer).then(response => response.json());
+    assert.equal(state.processedCount, 0);
+  } finally { await receiver.stop(); }
+});
 
 test('bundle preserves execution-error reports without inventing a JSON receiver result', async t => {
   const { config, plan, directory } = await fixture(t);
