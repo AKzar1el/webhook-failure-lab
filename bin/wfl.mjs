@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { uniqueTopLevelFields } from '../src/json-fields.mjs';
 import { runLab, validateLabConfig } from '../src/run.mjs';
 import { listScenarios, planScenarios, requireScenarios, ScenarioRequirementError } from '../src/scenario-plan.mjs';
@@ -54,6 +54,9 @@ function parseArguments(args) {
 }
 
 async function checkReportOutput(path) {
+  // Windows can silently interpret a trailing separator as a file name.
+  // Reject directory-shaped paths consistently before any receiver effect.
+  if (path.endsWith('/') || path.endsWith(sep)) throw new Error('Report output must be a file');
   // Reject existing artifacts before the receiver sees any deliveries. The
   // exclusive write below also protects files created after this preflight.
   if (!(await stat(dirname(path))).isDirectory()) throw new Error('Invalid report directory');
