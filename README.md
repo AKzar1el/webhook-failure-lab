@@ -335,6 +335,30 @@ artifacts even when the verdict fails; exit 2 instead means execution or
 configuration failed. This uses synthetic loopback traffic and bounded
 observer windows, not proof of durable or external exactly-once effects.
 
+To reproduce signed-payload rejection and corrected-delivery recovery:
+
+```sh
+node scripts/demo.mjs --payload-validation
+node scripts/demo.mjs --payload-validation --broken --report-dir payload-broken
+```
+
+The healthy run passes nine checks, including five payload-validation probes:
+malformed JSON, a missing required synthetic event field, ambiguous top-level
+`data` keys, ambiguous nested `data.id` keys, and invalid UTF-8. Each invalid
+delivery has a valid HMAC over its exact bytes. The corrected same-ID delivery
+must commit once; the schema, duplicate-key and UTF-8 probes also require an
+exact replay to add nothing. The two duplicate-key probes cover literal and
+Unicode-escaped logical keys.
+
+The broken receiver reserves the signed ID on invalid UTF-8 rejection.
+The final probe's HTTP statuses remain `[400, 200, 200]`, but the observed
+counts stay `[5, 5, 5]` instead of `[5, 6, 6]`. Only
+`invalid_utf8_signed_retry` fails with exit 1. The JSON, JUnit XML and SARIF
+artifacts describe that same execution; keep the bundle on failure.
+Conflicting modes or an execution/configuration error exit 2. These are
+declared synthetic local receiver policies, not a universal JSON schema or
+proof of external business effects.
+
 ### Try real local process recovery with the programmatic API
 
 ```sh
