@@ -404,6 +404,26 @@ from the same run. Retain the report bundle in CI; exit 2 is an execution or
 configuration error, not a receiver verdict. This synthetic contract does not
 prove production-side effects or universal provider HTTP behavior.
 
+To verify that HTTP framing and connection reuse do not change signed event identity:
+
+```sh
+node scripts/demo.mjs --transport-framing
+node scripts/demo.mjs --transport-framing --broken --report-dir transport-broken
+```
+
+The healthy run passes six checks. It first delivers signed UTF-8 JSON with a
+multibyte character split across HTTP chunks, then replays the same bytes with
+fixed-length framing. The observed count must stay at `[2, 2]`. Two distinct
+signed events on one keep-alive connection must each commit once; replays on
+the reused and a fresh connection must leave counts at `[3, 4, 4, 4]`.
+
+Broken mode models a receiver whose dedupe state is scoped to the TCP
+connection. All four keep-alive requests return `200`, yet the fresh-socket
+replay commits again: `[3, 4, 4, 5]`. The CLI exits 1 and identifies
+`keep_alive_connection_isolation` consistently in the single-run JSON, JUnit
+and SARIF bundle. Exit 2 remains an execution/configuration error. These are
+synthetic loopback observations, not proof of durable production deduplication.
+
 ### Try real local process recovery with the programmatic API
 
 ```sh
