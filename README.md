@@ -708,13 +708,17 @@ For archived CI reports, save the preflight plan and enforce its exact ordered
 coverage offline (no receiver or signing key needed for the final command):
 
 ```sh
-node bin/wfl.mjs check-config lab.json --plan > plan.json
+node bin/wfl.mjs check-config lab.json --plan --output plan.json
 node bin/wfl.mjs run lab.json --report-dir ci-reports --match-plan plan.json
 node bin/wfl.mjs check-bundle ci-reports --match-plan plan.json
 ```
 
-In Windows PowerShell, pipe the first command to `Set-Content -Encoding utf8 plan.json`
-instead of redirecting with `>` to ensure UTF-8 output.
+The optional `--output` flag with `check-config --plan` saves the same plan
+as a UTF-8 JSON file without shell redirection, on Windows or Unix. On
+success it exits 0 with no stdout; choose a new file in an existing writable
+directory. It refuses to overwrite an existing plan or configuration file.
+Invalid configuration, missing required scenarios, or an unusable output
+path exit 2 without a valid new plan. No receiver requests are made.
 
 Keep the plan and all original reports together. In CI, preserve the run's
 exit code and collect the artifacts even if the receiver verdict fails.

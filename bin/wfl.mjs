@@ -38,7 +38,7 @@ function parseArguments(args) {
     } else if (flag === '--format' && !checking && format === undefined) {
       format = flags[++i];
       if (!['json', 'sarif', 'junit'].includes(format)) return null;
-    } else if (flag === '--output' && !checking && output === undefined) {
+    } else if (flag === '--output' && !bundleChecking && output === undefined) {
       output = flags[++i];
       if (!output || output.startsWith('-')) return null;
     } else if (flag === '--report-dir' && !checking && reportDir === undefined) {
@@ -56,6 +56,7 @@ function parseArguments(args) {
     }
   }
   if (reportDir !== undefined && (format !== undefined || output !== undefined)) return null;
+  if (checking && !planning && output !== undefined) return null;
   return { path, checking, bundleChecking, planning, format: format ?? 'json', required, output, reportDir, matchPlan };
 }
 
@@ -75,7 +76,7 @@ async function checkReportOutput(path) {
   throw new Error('Report already exists');
 }
 
-async function emitReport(report, output) {
+async function emitReport(report, output, label = 'report') {
   if (output === undefined) {
     console.log(report);
     return true;
@@ -84,7 +85,7 @@ async function emitReport(report, output) {
     await writeFile(output, report + '\n', { encoding: 'utf8', flag: 'wx', mode: 0o600 });
     return true;
   } catch {
-    console.error('Unable to save report output: use a new writable file path');
+    console.error(`Unable to save ${label} output: use a new writable file path`);
     return false;
   }
 }
@@ -117,7 +118,7 @@ async function main() {
   if (!parsed) {
     console.error('Usage: webhook-failure-lab run <local-config.json|-> [--format json|sarif|junit] [--output NEW_FILE] [--match-plan PLAN_FILE] [--require-scenario ID]...\n' +
       '       webhook-failure-lab run <local-config.json|-> --report-dir NEW_DIR [--match-plan PLAN_FILE] [--require-scenario ID]...\n' +
-      '       webhook-failure-lab check-config <local-config.json|-> [--plan] [--require-scenario ID]...\n' +
+      '       webhook-failure-lab check-config <local-config.json|-> [--plan [--output NEW_FILE]] [--require-scenario ID]...\n' +
       '       webhook-failure-lab check-bundle <existing-report-dir> [--match-plan PLAN_FILE] [--require-scenario ID]...\n' +
       '       webhook-failure-lab list-scenarios');
     return 2;
@@ -148,7 +149,7 @@ async function main() {
     try {
       await checkReportOutput(output);
     } catch {
-      console.error('Invalid report output: use a new file in an existing writable directory');
+      console.error(`Invalid ${checking ? 'plan' : 'report'} output: use a new file in an existing writable directory`);
       return 2;
     }
   }
@@ -180,9 +181,9 @@ async function main() {
       requireScenarios(planned, required);
       if (matchPlan !== undefined) await matchCoverage(matchPlan, planned);
       if (checking) {
-        console.log(JSON.stringify({ configurationValid: true, receiverVerified: false,
-          ...(planning ? { plannedScenarios: planned } : {}) }));
-        return 0;
+        const report = JSON.stringify({ configurationValid: true, receiverVerified: false,
+          ...(planning ? { plannedScenarios: planned } : {}) });
+        return await emitReport(report, output, 'plan') ? 0 : 2;
       }
     }
     const result = await runLab(config, credentials);
