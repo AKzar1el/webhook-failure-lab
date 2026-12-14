@@ -14,7 +14,7 @@ async function main(args) {
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--broken' && !broken) {
       broken = true;
-    } else if (['--lost-ack', '--timeouts', '--retry-matrix', '--concurrency', '--identity-conflicts', '--async-ack', '--key-rotation', '--tenant-isolation', '--version-order', '--resigned-retries', '--dependency-order', '--cached-auth', '--gzip-recovery', '--aborted-uploads', '--payload-validation', '--wire-header-recovery'].includes(args[i]) &&
+    } else if (['--lost-ack', '--timeouts', '--retry-matrix', '--concurrency', '--identity-conflicts', '--async-ack', '--key-rotation', '--tenant-isolation', '--version-order', '--resigned-retries', '--dependency-order', '--cached-auth', '--gzip-recovery', '--aborted-uploads', '--payload-validation', '--wire-header-recovery', '--http-contract-recovery'].includes(args[i]) &&
         mode === undefined) {
       mode = args[i];
     } else if (args[i] === '--format' && format === undefined && reportDir === undefined &&
@@ -24,7 +24,7 @@ async function main(args) {
         args[i + 1] && !args[i + 1].startsWith('-')) {
       reportDir = args[++i];
     } else {
-      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack|--timeouts|--retry-matrix|--concurrency|--identity-conflicts|--async-ack|--key-rotation|--tenant-isolation|--version-order|--resigned-retries|--dependency-order|--cached-auth|--gzip-recovery|--aborted-uploads|--payload-validation|--wire-header-recovery] [--format json|sarif|junit | --report-dir NEW_DIR]');
+      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack|--timeouts|--retry-matrix|--concurrency|--identity-conflicts|--async-ack|--key-rotation|--tenant-isolation|--version-order|--resigned-retries|--dependency-order|--cached-auth|--gzip-recovery|--aborted-uploads|--payload-validation|--wire-header-recovery|--http-contract-recovery] [--format json|sarif|junit | --report-dir NEW_DIR]');
       return 2;
     }
   }
@@ -45,12 +45,13 @@ async function main(args) {
   const abortedUploads = mode === '--aborted-uploads';
   const payloadValidation = mode === '--payload-validation';
   const wireHeaderRecovery = mode === '--wire-header-recovery';
+  const httpContractRecovery = mode === '--http-contract-recovery';
   const secret = `whsec_${randomBytes(32).toString('base64')}`;
   const previousSecret = keyRotation ? `whsec_${randomBytes(32).toString('base64')}` : undefined;
   const retiredSecret = keyRotation ? `whsec_${randomBytes(32).toString('base64')}` : undefined;
   const tenantBSecret = tenantIsolation ? `whsec_${randomBytes(32).toString('base64')}` : undefined;
   const receiver = await startMock({ secret, previousSecret, retiredSecret, tenantBSecret,
-    dedupe: lostAck || retryMatrix || concurrency || identityConflicts || asyncAck || keyRotation || tenantIsolation || versionOrder || resignedRetries || dependencyOrder || cachedAuth || gzipRecovery || abortedUploads || payloadValidation || wireHeaderRecovery || !broken,
+    dedupe: lostAck || retryMatrix || concurrency || identityConflicts || asyncAck || keyRotation || tenantIsolation || versionOrder || resignedRetries || dependencyOrder || cachedAuth || gzipRecovery || abortedUploads || payloadValidation || wireHeaderRecovery || httpContractRecovery || !broken,
     unsafeForgetLostAckDedupe: lostAck && broken,
     unsafeForgetCommitted503Dedupe: retryMatrix && broken,
     unsafeCoalesceDistinctEvents: concurrency && broken,
@@ -65,7 +66,8 @@ async function main(args) {
     unsafeCacheMalformedGzip: gzipRecovery && broken,
     unsafeReserveAbortedChunkId: abortedUploads && broken,
     unsafeCacheInvalidUtf8: payloadValidation && broken,
-    unsafeCacheDuplicateContentEncoding: wireHeaderRecovery && broken });
+    unsafeCacheDuplicateContentEncoding: wireHeaderRecovery && broken,
+    unsafePoisonUnsupportedEncodingDedupe: httpContractRecovery && broken });
   let directory;
   let configWritten = false;
   try {
@@ -99,7 +101,9 @@ async function main(args) {
         { ...receiver.config, rejectDuplicateWireEventIdRetry: true,
           rejectIdenticalWireEventIdRetry: true, rejectDuplicateWireTimestampRetry: true,
           rejectDuplicateWireSignatureRetry: true, rejectDuplicateWireContentTypeRetry: true,
-          rejectDuplicateWireContentEncodingRetry: true } : receiver.config;
+          rejectDuplicateWireContentEncodingRetry: true } : httpContractRecovery ?
+        { ...receiver.config, rejectWrongContentTypeRetry: true,
+          rejectWrongHttpMethodRetry: true, rejectUnsupportedContentEncodingRetry: true } : receiver.config;
     await writeFile(configPath, JSON.stringify(config), { flag: 'wx' });
     configWritten = true;
     const cli = fileURLToPath(new URL('../bin/wfl.mjs', import.meta.url));
@@ -149,6 +153,9 @@ async function main(args) {
         '--require-scenario', 'duplicate_wire_signature_retry',
         '--require-scenario', 'duplicate_wire_content_type_retry',
         '--require-scenario', 'duplicate_wire_content_encoding_retry');
+      if (httpContractRecovery) cliArgs.push('--require-scenario', 'wrong_content_type_retry',
+        '--require-scenario', 'wrong_http_method_retry',
+        '--require-scenario', 'unsupported_content_encoding_retry');
       const child = spawn(process.execPath, cliArgs, {
         env, stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true,
       });
