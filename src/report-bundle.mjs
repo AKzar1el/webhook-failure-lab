@@ -33,7 +33,7 @@ async function readBoundedFile(path, name) {
 
 const readArtifact = (directory, name) => readBoundedFile(join(directory, name), name);
 
-async function matchCoverage(planPath, coverage) {
+export async function matchCoverage(planPath, coverage) {
   const text = (await readBoundedFile(planPath, 'plan file')).replace(/^\uFEFF/, '');
   let plan;
   try {
@@ -47,7 +47,7 @@ async function matchCoverage(planPath, coverage) {
   }
   if (coverage.length !== plan.plannedScenarios.length ||
       coverage.some((id, i) => id !== plan.plannedScenarios[i])) {
-    throw new BundleCheckError('Report coverage does not match planned scenarios in order');
+    throw new BundleCheckError('Scenario coverage does not match planned scenarios in order');
   }
 }
 

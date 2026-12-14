@@ -6,7 +6,7 @@ import { runLab, validateLabConfig } from '../src/run.mjs';
 import { listScenarios, planScenarios, requireScenarios, ScenarioRequirementError } from '../src/scenario-plan.mjs';
 import { toSarif, toSarifExecutionError } from '../src/sarif.mjs';
 import { toJunit, toJunitExecutionError } from '../src/junit.mjs';
-import { checkBundle, BundleCheckError } from '../src/report-bundle.mjs';
+import { checkBundle, matchCoverage, BundleCheckError } from '../src/report-bundle.mjs';
 
 async function readStdinConfig() {
   if (process.stdin.isTTY) throw new Error('Configuration stdin requires piped JSON');
@@ -48,7 +48,7 @@ function parseArguments(args) {
       const id = flags[++i];
       if (!id || id.startsWith('--')) return null;
       required.push(id);
-    } else if (flag === '--match-plan' && bundleChecking && matchPlan === undefined) {
+    } else if (flag === '--match-plan' && (bundleChecking || !checking) && matchPlan === undefined) {
       matchPlan = flags[++i];
       if (!matchPlan || matchPlan.startsWith('-')) return null;
     } else {
@@ -115,8 +115,8 @@ async function main() {
   }
   const parsed = parseArguments(args);
   if (!parsed) {
-    console.error('Usage: webhook-failure-lab run <local-config.json|-> [--format json|sarif|junit] [--output NEW_FILE] [--require-scenario ID]...\n' +
-      '       webhook-failure-lab run <local-config.json|-> --report-dir NEW_DIR [--require-scenario ID]...\n' +
+    console.error('Usage: webhook-failure-lab run <local-config.json|-> [--format json|sarif|junit] [--output NEW_FILE] [--match-plan PLAN_FILE] [--require-scenario ID]...\n' +
+      '       webhook-failure-lab run <local-config.json|-> --report-dir NEW_DIR [--match-plan PLAN_FILE] [--require-scenario ID]...\n' +
       '       webhook-failure-lab check-config <local-config.json|-> [--plan] [--require-scenario ID]...\n' +
       '       webhook-failure-lab check-bundle <existing-report-dir> [--match-plan PLAN_FILE] [--require-scenario ID]...\n' +
       '       webhook-failure-lab list-scenarios');
@@ -174,10 +174,11 @@ async function main() {
     const credentials = { secret: process.env.WFL_SECRET,
       previousSecret: process.env.WFL_PREVIOUS_SECRET, retiredSecret: process.env.WFL_RETIRED_SECRET,
       tenantBSecret: process.env.WFL_TENANT_B_SECRET, strictConfigFields: true };
-    if (checking || required.length) {
+    if (checking || required.length || matchPlan !== undefined) {
       const options = validateLabConfig(config, credentials);
       const planned = planScenarios(options);
       requireScenarios(planned, required);
+      if (matchPlan !== undefined) await matchCoverage(matchPlan, planned);
       if (checking) {
         console.log(JSON.stringify({ configurationValid: true, receiverVerified: false,
           ...(planning ? { plannedScenarios: planned } : {}) }));
@@ -200,7 +201,7 @@ async function main() {
       if (reportDir !== undefined) await emitBundle(reportDir);
       else await emitReport(format === 'junit' ? toJunitExecutionError() :
         JSON.stringify(toSarifExecutionError(), null, 2), output);
-      console.error(error instanceof ScenarioRequirementError ? `Unable to verify: ${error.message}` :
+      console.error(error instanceof ScenarioRequirementError || error instanceof BundleCheckError ? `Unable to verify: ${error.message}` :
         'Unable to verify: check local configuration and receiver availability');
     } else {
       console.error(`Unable to verify: ${error.message}`);

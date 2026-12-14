@@ -709,7 +709,7 @@ coverage offline (no receiver or signing key needed for the final command):
 
 ```sh
 node bin/wfl.mjs check-config lab.json --plan > plan.json
-node bin/wfl.mjs run lab.json --report-dir ci-reports
+node bin/wfl.mjs run lab.json --report-dir ci-reports --match-plan plan.json
 node bin/wfl.mjs check-bundle ci-reports --match-plan plan.json
 ```
 
@@ -718,8 +718,11 @@ instead of redirecting with `>` to ensure UTF-8 output.
 
 Keep the plan and all original reports together. In CI, preserve the run's
 exit code and collect the artifacts even if the receiver verdict fails.
-`--match-plan` accepts the UTF-8 JSON preflight response (up to 1 MiB) and
-checks the exact scenario sequence after verifying the bundle. Missing,
+`--match-plan` accepts the UTF-8 JSON preflight response (up to 1 MiB).
+On `run`, it checks the exact planned scenario sequence before any receiver
+request, rejecting stale or invalid plans with exit 2. A requested JUnit,
+SARIF or report bundle records an execution error, not a receiver verdict.
+On `check-bundle`, it checks the exact scenario sequence after verifying the bundle. Missing,
 additional or reordered scenarios, invalid plans, and incomplete execution
 return exit 2; a matching bundle retains its original exit 0 or 1 verdict.
 This compares coverage, not configuration identity or authenticity. You can
