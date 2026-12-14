@@ -16,6 +16,13 @@ const run = (...args) => exec(process.execPath, ['bin/wfl.mjs', ...args], {
   if ([1, 2].includes(error.code)) return error;
   throw error;
 });
+const check = (...args) => exec(process.execPath, ['bin/wfl.mjs', 'check-bundle', ...args], {
+  env: process.platform === 'win32' && process.env.SystemRoot ?
+    { SystemRoot: process.env.SystemRoot } : {}, timeout: 15000,
+}).then(result => ({ ...result, code: 0 }), error => {
+  if ([1, 2].includes(error.code)) return error;
+  throw error;
+});
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'wfl-report-bundle-'));
@@ -63,6 +70,58 @@ for (const broken of [false, true]) {
         assert.ok(!artifact.includes(receiver.config.endpoint));
       }
     } finally { await receiver.stop(); }
+    // Archive consumers need neither a running receiver nor its signing key.
+    const originals = await Promise.all(files.map(file => readFile(join(directory, file), 'utf8')));
+    const report = JSON.parse(originals[0]);
+    const checked = await check(directory, '--require-scenario', 'duplicate_json_data_key_retry');
+    assert.equal(checked.code, broken ? 1 : 0, checked.stderr);
+    assert.equal(checked.stderr, '');
+    assert.deepEqual(JSON.parse(checked.stdout), { bundleConsistent: true,
+      success: !broken, coverage: report.coverage });
+    assert.deepEqual(await Promise.all(files.map(file => readFile(join(directory, file), 'utf8'))), originals);
+    const missing = await check(directory, '--require-scenario', 'concurrent_duplicate_delivery');
+    assert.equal(missing.code, 2);
+    assert.equal(missing.stdout, '');
+    assert.match(missing.stderr, /Required scenario/);
+    if (!broken) {
+      const sarifPath = join(directory, 'report.sarif');
+      await writeFile(sarifPath, 'PRIVATE_SYNTHETIC_ARTIFACT');
+      const mismatch = await check(directory);
+      assert.equal(mismatch.code, 2);
+      assert.equal(mismatch.stdout, '');
+      assert.match(mismatch.stderr, /report\.sarif/);
+      assert.doesNotMatch(mismatch.stderr, /PRIVATE_SYNTHETIC_ARTIFACT/);
+      assert.equal(await readFile(sarifPath, 'utf8'), 'PRIVATE_SYNTHETIC_ARTIFACT');
+      await writeFile(sarifPath, originals[1]);
+      const xmlPath = join(directory, 'report.xml');
+      await writeFile(xmlPath, originals[2].replace('failures="0"', 'failures="1"'));
+      const xmlMismatch = await check(directory);
+      assert.equal(xmlMismatch.code, 2);
+      assert.match(xmlMismatch.stderr, /report\.xml/);
+      await writeFile(xmlPath, originals[2]);
+      const jsonPath = join(directory, 'report.json');
+      await writeFile(jsonPath, JSON.stringify({ ...report, coverage: report.coverage.slice(1) }, null, 2) + '\n');
+      const invalid = await check(directory);
+      assert.equal(invalid.code, 2);
+      assert.match(invalid.stderr, /report\.json/);
+      await writeFile(jsonPath, JSON.stringify({ ...report, success: false }, null, 2) + '\n');
+      assert.equal((await check(directory)).code, 2);
+      await writeFile(jsonPath, Buffer.alloc(1024 * 1024 + 1, 0x20));
+      const oversized = await check(directory);
+      assert.equal(oversized.code, 2);
+      assert.match(oversized.stderr, /up to 1 MiB/);
+      await writeFile(jsonPath, Buffer.from([0xff]));
+      assert.equal((await check(directory)).code, 2);
+      await writeFile(jsonPath, originals[0]);
+      const unknown = await check(directory, '--require-scenario', 'PRIVATE_SYNTHETIC_ID');
+      assert.equal(unknown.code, 2);
+      assert.doesNotMatch(unknown.stderr, /PRIVATE_SYNTHETIC_ID/);
+      for (const flag of ['--plan', '--format', '--output', '--report-dir']) {
+        const usage = await check(directory, flag, 'json');
+        assert.equal(usage.code, 2);
+        assert.match(usage.stderr, /Usage:/);
+      }
+    }
   });
 }
 
@@ -80,6 +139,10 @@ test('bundle preserves execution-error reports without inventing a JSON receiver
   assert.equal(sarif.invocations[0].executionSuccessful, false);
   assert.deepEqual(sarif.results, []);
   assert.doesNotMatch(junit + sarifText + result.stderr, /PRIVATE_SYNTHETIC_INPUT|whsec_/);
+  const checked = await check(directory);
+  assert.equal(checked.code, 2);
+  assert.equal(checked.stdout, '');
+  assert.match(checked.stderr, /report\.json/);
 });
 
 test('bundle refuses existing or invalid destinations before receiver effects', async t => {

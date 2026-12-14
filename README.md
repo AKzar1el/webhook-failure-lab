@@ -557,6 +557,25 @@ exits 2 without replacing existing reports. Archive the directory even if the
 verification step fails. Incomplete CLI executions may preserve only the
 JUnit and SARIF execution-error reports, not a JSON receiver verdict.
 
+After downloading an archived bundle, check the original files without a
+receiver, signing key, or network request:
+
+```sh
+node bin/wfl.mjs check-bundle healthy-reports --require-scenario concurrent_duplicate_delivery
+node bin/wfl.mjs check-bundle broken-reports --require-scenario concurrent_distinct_delivery
+```
+
+The checker verifies ordered, known scenario coverage and the saved verdict,
+then regenerates JUnit and SARIF in memory to compare the original artifacts.
+It prints a small JSON summary with `bundleConsistent`, `success`, and
+`coverage`; exit 0 means a consistent passing bundle, exit 1 a consistent
+receiver-contract failure, and exit 2 missing, modified, inconsistent, or
+incomplete artifacts or required coverage. Use the same lab version and
+original UTF-8 files (up to 1 MiB each); reformatting or changing line endings
+is not supported. No report is changed. This is a consistency check, not
+cryptographic provenance, independent receiver verification, or proof that
+the archived verdict accurately reflects external effects.
+
 Copy [`examples/ci-report.mjs`](examples/ci-report.mjs) into your local CI
 integration, adapting the receiver lifecycle, observer and required scenario
 IDs. Collect the report artifact even on a failed verification step, without
