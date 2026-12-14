@@ -685,6 +685,27 @@ run to verify that the intended test suite executed. A valid plan does not
 establish receiver correctness; invalid configurations still exit 2 without
 printing a plan. The default preflight response is unchanged.
 
+For archived CI reports, save the preflight plan and enforce its exact ordered
+coverage offline (no receiver or signing key needed for the final command):
+
+```sh
+node bin/wfl.mjs check-config lab.json --plan > plan.json
+node bin/wfl.mjs run lab.json --report-dir ci-reports
+node bin/wfl.mjs check-bundle ci-reports --match-plan plan.json
+```
+
+In Windows PowerShell, pipe the first command to `Set-Content -Encoding utf8 plan.json`
+instead of redirecting with `>` to ensure UTF-8 output.
+
+Keep the plan and all original reports together. In CI, preserve the run's
+exit code and collect the artifacts even if the receiver verdict fails.
+`--match-plan` accepts the UTF-8 JSON preflight response (up to 1 MiB) and
+checks the exact scenario sequence after verifying the bundle. Missing,
+additional or reordered scenarios, invalid plans, and incomplete execution
+return exit 2; a matching bundle retains its original exit 0 or 1 verdict.
+This compares coverage, not configuration identity or authenticity. You can
+also require particular scenario IDs with `--require-scenario`.
+
 For CI that must always exercise particular contracts, repeat `--require-scenario`
 with stable scenario IDs on either command (independently of `lab.json`):
 

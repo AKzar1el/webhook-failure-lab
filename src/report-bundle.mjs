@@ -4,12 +4,12 @@ import { listScenarios, requireScenarios } from './scenario-plan.mjs';
 import { snapshotVerdicts } from './report-verdict.mjs';
 import { toJunit, toJunitExecutionError } from './junit.mjs';
 import { toSarif, toSarifExecutionError } from './sarif.mjs';
+import { uniqueTopLevelFields } from './json-fields.mjs';
 
 const limit = 1024 * 1024;
 export class BundleCheckError extends Error {}
 
-async function readArtifact(directory, name) {
-  const path = join(directory, name);
+async function readBoundedFile(path, name) {
   try {
     if (!(await lstat(path)).isFile()) throw new Error();
     const handle = await open(path, 'r');
@@ -31,8 +31,28 @@ async function readArtifact(directory, name) {
   }
 }
 
+const readArtifact = (directory, name) => readBoundedFile(join(directory, name), name);
+
+async function matchCoverage(planPath, coverage) {
+  const text = (await readBoundedFile(planPath, 'plan file')).replace(/^\uFEFF/, '');
+  let plan;
+  try {
+    plan = JSON.parse(text);
+    uniqueTopLevelFields(text, 'Ambiguous plan');
+    if (!plan || plan.configurationValid !== true || plan.receiverVerified !== false ||
+        Object.keys(plan).length !== 3 || !Array.isArray(plan.plannedScenarios) ||
+        !plan.plannedScenarios.every(id => typeof id === 'string')) throw new Error();
+  } catch {
+    throw new BundleCheckError('Invalid plan: expected check-config --plan JSON output');
+  }
+  if (coverage.length !== plan.plannedScenarios.length ||
+      coverage.some((id, i) => id !== plan.plannedScenarios[i])) {
+    throw new BundleCheckError('Report coverage does not match planned scenarios in order');
+  }
+}
+
 // Reproduce the emitted serializers, never rerun deliveries or trust a report as proof of origin.
-export async function checkBundle(directory, required) {
+export async function checkBundle(directory, required, planPath) {
   if (!(await lstat(directory).catch(() => null))?.isDirectory()) {
     throw new BundleCheckError('Expected an existing local report directory');
   }
@@ -48,6 +68,7 @@ export async function checkBundle(directory, required) {
       throw new BundleCheckError('report.sarif does not match an execution-error bundle');
     }
     requireScenarios([], required);
+    if (planPath !== undefined) throw new BundleCheckError('Cannot match plan: execution-error bundle has no completed coverage');
     return { bundleConsistent: true, executionSuccessful: false, coverage: [] };
   }
   const json = await readArtifact(directory, 'report.json');
@@ -75,5 +96,6 @@ export async function checkBundle(directory, required) {
   if (await readArtifact(directory, 'report.sarif') !== JSON.stringify(toSarif(result), null, 2) + '\n') {
     throw new BundleCheckError('report.sarif does not match the JSON verdict');
   }
+  if (planPath !== undefined) await matchCoverage(planPath, coverage);
   return { bundleConsistent: true, success: result.success, coverage };
 }

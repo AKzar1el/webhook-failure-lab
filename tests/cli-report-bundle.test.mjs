@@ -27,6 +27,7 @@ const check = (...args) => exec(process.execPath, ['bin/wfl.mjs', 'check-bundle'
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'wfl-report-bundle-'));
   const config = join(root, 'lab.json');
+  const plan = join(root, 'plan.json');
   const directory = join(root, 'CI evidence');
   const files = ['report.json', 'report.sarif', 'report.xml'];
   const absent = error => { if (error.code !== 'ENOENT') throw error; };
@@ -34,17 +35,21 @@ async function fixture(t) {
     for (const file of files) await unlink(join(directory, file)).catch(absent);
     await rmdir(directory).catch(absent);
     await unlink(config).catch(absent);
+    await unlink(plan).catch(absent);
     await rmdir(root);
   });
-  return { root, config, directory, files };
+  return { root, config, plan, directory, files };
 }
 
 for (const broken of [false, true]) {
   test(`one CLI run saves consistent ${broken ? 'failing' : 'passing'} reports`, async t => {
-    const { config, directory, files } = await fixture(t);
+    const { config, plan, directory, files } = await fixture(t);
     const receiver = await startMock({ secret, unsafeAcceptDuplicateDataKey: broken });
     try {
       await writeFile(config, JSON.stringify({ ...receiver.config, rejectDuplicateJsonDataKey: true }));
+      const planned = await run('check-config', config, '--plan');
+      assert.equal(planned.code, 0, planned.stderr);
+      await writeFile(plan, planned.stdout);
       const result = await run('run', config, '--report-dir', directory,
         '--require-scenario', 'duplicate_json_data_key_retry');
       assert.equal(result.code, broken ? 1 : 0, result.stderr);
@@ -78,6 +83,49 @@ for (const broken of [false, true]) {
     assert.equal(checked.stderr, '');
     assert.deepEqual(JSON.parse(checked.stdout), { bundleConsistent: true,
       success: !broken, coverage: report.coverage });
+    const matched = await check(directory, '--match-plan', plan);
+    assert.equal(matched.code, broken ? 1 : 0, matched.stderr);
+    assert.deepEqual(JSON.parse(matched.stdout), JSON.parse(checked.stdout));
+    const originalPlan = JSON.parse(await readFile(plan, 'utf8'));
+    await writeFile(plan, '\uFEFF' + JSON.stringify(originalPlan));
+    assert.equal((await check(directory, '--match-plan', plan)).code, broken ? 1 : 0);
+    for (const plannedScenarios of [originalPlan.plannedScenarios.slice(0, -1),
+      [...originalPlan.plannedScenarios, 'concurrent_duplicate_delivery'],
+      [...originalPlan.plannedScenarios].reverse()]) {
+      await writeFile(plan, JSON.stringify({ ...originalPlan, plannedScenarios }));
+      const mismatch = await check(directory, '--match-plan', plan);
+      assert.equal(mismatch.code, 2);
+      assert.equal(mismatch.stdout, '');
+      assert.match(mismatch.stderr, /coverage does not match/);
+    }
+    if (!broken) {
+      for (const invalid of ['PRIVATE_SYNTHETIC_PLAN',
+        JSON.stringify({ ...originalPlan, receiverVerified: true }),
+        JSON.stringify(originalPlan).replace('"configurationValid":true', '"configurationValid":false,"configurationValid":true')]) {
+        await writeFile(plan, invalid);
+        const malformed = await check(directory, '--match-plan', plan);
+        assert.equal(malformed.code, 2);
+        assert.equal(malformed.stdout, '');
+        assert.match(malformed.stderr, /Invalid plan/);
+        assert.doesNotMatch(malformed.stderr, /PRIVATE_SYNTHETIC_PLAN/);
+      }
+      await writeFile(plan, Buffer.alloc(1024 * 1024 + 1, 0x20));
+      const oversized = await check(directory, '--match-plan', plan);
+      assert.equal(oversized.code, 2);
+      assert.match(oversized.stderr, /up to 1 MiB/);
+      await unlink(plan);
+      const missingPlan = await check(directory, '--match-plan', plan);
+      assert.equal(missingPlan.code, 2);
+      assert.match(missingPlan.stderr, /Cannot read plan file/);
+      for (const flags of [['--match-plan'], ['--match-plan', plan, '--match-plan', plan]]) {
+        const invalidFlag = await check(directory, ...flags);
+        assert.equal(invalidFlag.code, 2);
+        assert.match(invalidFlag.stderr, /Usage:/);
+      }
+      const invalidRun = await run('run', config, '--match-plan', plan);
+      assert.equal(invalidRun.code, 2);
+      assert.match(invalidRun.stderr, /Usage:/);
+    }
     assert.deepEqual(await Promise.all(files.map(file => readFile(join(directory, file), 'utf8'))), originals);
     const missing = await check(directory, '--require-scenario', 'concurrent_duplicate_delivery');
     assert.equal(missing.code, 2);
@@ -126,7 +174,7 @@ for (const broken of [false, true]) {
 }
 
 test('bundle preserves execution-error reports without inventing a JSON receiver result', async t => {
-  const { config, directory } = await fixture(t);
+  const { config, plan, directory } = await fixture(t);
   await writeFile(config, 'PRIVATE_SYNTHETIC_INPUT');
   const result = await run('run', config, '--report-dir', directory);
   assert.equal(result.code, 2);
@@ -144,6 +192,12 @@ test('bundle preserves execution-error reports without inventing a JSON receiver
   assert.equal(checked.stderr, '');
   assert.deepEqual(JSON.parse(checked.stdout), { bundleConsistent: true,
     executionSuccessful: false, coverage: [] });
+  await writeFile(plan, JSON.stringify({ configurationValid: true, receiverVerified: false,
+    plannedScenarios: ['valid_delivery', 'duplicate_delivery', 'tampered_body', 'stale_timestamp'] }));
+  const unmatched = await check(directory, '--match-plan', plan);
+  assert.equal(unmatched.code, 2);
+  assert.equal(unmatched.stdout, '');
+  assert.match(unmatched.stderr, /no completed coverage/);
   const required = await check(directory, '--require-scenario', 'duplicate_delivery');
   assert.equal(required.code, 2);
   assert.equal(required.stdout, '');
