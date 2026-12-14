@@ -313,6 +313,28 @@ in an existing writable parent. Reusing an existing directory or combining
 both report options exits 2, without overwriting existing evidence. Retain the
 report directory even on exit 1; exit 2 means execution/configuration failed.
 
+To reproduce silent event loss after an interrupted HTTP upload:
+
+```sh
+node scripts/demo.mjs --aborted-uploads
+node scripts/demo.mjs --aborted-uploads --broken --report-dir aborted-broken
+```
+
+The healthy run passes six checks, including an incomplete Content-Length
+upload and an incomplete chunked upload. In each, the first attempt ends in
+a transport error, then the complete signed retry and its exact replay both
+return HTTP 200. The respective observed count sequences are `[1, 2, 2]`
+and `[2, 3, 3]`: an abort commits nothing, a complete retry commits once,
+and a replay adds nothing.
+
+The broken receiver reserves the ID of an unfinished chunked upload. Its
+retry and replay still return 200 but the counts stay `[2, 2, 2]`.
+Only `aborted_chunked_upload_retry` fails, with exit 1 and matching
+JSON, JUnit and SARIF evidence in the new report directory. Keep these
+artifacts even when the verdict fails; exit 2 instead means execution or
+configuration failed. This uses synthetic loopback traffic and bounded
+observer windows, not proof of durable or external exactly-once effects.
+
 ### Try real local process recovery with the programmatic API
 
 ```sh
