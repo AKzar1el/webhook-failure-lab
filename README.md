@@ -424,6 +424,24 @@ replay commits again: `[3, 4, 4, 5]`. The CLI exits 1 and identifies
 and SARIF bundle. Exit 2 remains an execution/configuration error. These are
 synthetic loopback observations, not proof of durable production deduplication.
 
+To demonstrate why the authenticated delivery ID must remain the deduplication
+key even when resource IDs or payload bytes match:
+
+```sh
+node scripts/demo.mjs --delivery-identity
+node scripts/demo.mjs --delivery-identity --broken --report-dir identity-broken
+```
+
+The healthy run passes eight checks, including independent events for one
+resource, identical signed bodies with distinct delivery IDs, case-sensitive
+IDs and prototype-property IDs. Each pair commits two effects, and exact
+retries commit none. The broken receiver mistakes inherited JavaScript object
+properties for already-delivered IDs: all four requests in the final check
+still return HTTP 200, but the observer remains at `[7, 7, 7, 7]` instead of
+`[8, 9, 9, 9]`. Only `prototype_property_event_ids` fails, with exit 1 and
+matching JSON, JUnit and SARIF evidence in the bundle. This is a declared
+synthetic receiver contract, not a universal provider ID policy.
+
 ### Try real local process recovery with the programmatic API
 
 ```sh
