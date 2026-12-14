@@ -442,6 +442,25 @@ still return HTTP 200, but the observer remains at `[7, 7, 7, 7]` instead of
 matching JSON, JUnit and SARIF evidence in the bundle. This is a declared
 synthetic receiver contract, not a universal provider ID policy.
 
+To demonstrate authentication of a previously unseen delivery before reserving
+its deduplication ID (as distinct from authenticating a cached replay):
+
+```sh
+node scripts/demo.mjs --initial-auth-recovery
+node scripts/demo.mjs --initial-auth-recovery --broken --report-dir initial-auth-broken
+```
+
+The healthy run passes nine checks, including missing signature, unsupported
+signature version, missing timestamp, missing delivery ID and invalid HMAC.
+Each invalid first attempt is rejected without effects; the corrected signed
+retry commits once and its exact replay commits nothing. In broken mode the
+receiver reserves the ID after rejecting the invalid HMAC. The final check
+still returns `[401, 200, 200]`, but observed counts remain `[5, 5, 5]` instead
+of `[5, 6, 6]`. Only `retry_after_rejected_signature` fails, with exit 1 and
+matching JSON, JUnit and SARIF evidence. All five scenarios are required by
+the demo; `check-bundle` can verify their coverage offline. This is a local
+synthetic contract, not proof of production exactly-once delivery.
+
 ### Try real local process recovery with the programmatic API
 
 ```sh
