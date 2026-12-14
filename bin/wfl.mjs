@@ -123,6 +123,7 @@ async function main() {
     try {
       const summary = await checkBundle(path, required);
       console.log(JSON.stringify(summary));
+      if (summary.executionSuccessful === false) return 2;
       return summary.success ? 0 : 1;
     } catch (error) {
       console.error('Unable to check bundle: ' + (error instanceof BundleCheckError ||

@@ -141,8 +141,40 @@ test('bundle preserves execution-error reports without inventing a JSON receiver
   assert.doesNotMatch(junit + sarifText + result.stderr, /PRIVATE_SYNTHETIC_INPUT|whsec_/);
   const checked = await check(directory);
   assert.equal(checked.code, 2);
-  assert.equal(checked.stdout, '');
-  assert.match(checked.stderr, /report\.json/);
+  assert.equal(checked.stderr, '');
+  assert.deepEqual(JSON.parse(checked.stdout), { bundleConsistent: true,
+    executionSuccessful: false, coverage: [] });
+  const required = await check(directory, '--require-scenario', 'duplicate_delivery');
+  assert.equal(required.code, 2);
+  assert.equal(required.stdout, '');
+  assert.match(required.stderr, /Required scenario/);
+  const jsonPath = join(directory, 'report.json');
+  await writeFile(jsonPath, '{}');
+  const mixed = await check(directory);
+  assert.equal(mixed.code, 2);
+  assert.equal(mixed.stdout, '');
+  assert.match(mixed.stderr, /report\.json/);
+  await unlink(jsonPath);
+  const xmlPath = join(directory, 'report.xml');
+  const sarifPath = join(directory, 'report.sarif');
+  for (const [path, original, name] of [[xmlPath, junit, 'report.xml'],
+    [sarifPath, sarifText, 'report.sarif']]) {
+    await writeFile(path, 'PRIVATE_SYNTHETIC_ARTIFACT');
+    const changed = await check(directory);
+    assert.equal(changed.code, 2);
+    assert.equal(changed.stdout, '');
+    assert.ok(changed.stderr.includes(name));
+    assert.doesNotMatch(changed.stderr, /PRIVATE_SYNTHETIC_ARTIFACT/);
+    await unlink(path);
+    const absent = await check(directory);
+    assert.equal(absent.code, 2);
+    assert.equal(absent.stdout, '');
+    assert.ok(absent.stderr.includes(name));
+    await writeFile(path, original);
+  }
+  assert.equal(await readFile(xmlPath, 'utf8'), junit);
+  assert.equal(await readFile(sarifPath, 'utf8'), sarifText);
+  assert.deepEqual((await readdir(directory)).sort(), ['report.sarif', 'report.xml']);
 });
 
 test('bundle refuses existing or invalid destinations before receiver effects', async t => {

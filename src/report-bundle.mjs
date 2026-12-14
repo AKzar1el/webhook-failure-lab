@@ -2,8 +2,8 @@ import { lstat, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { listScenarios, requireScenarios } from './scenario-plan.mjs';
 import { snapshotVerdicts } from './report-verdict.mjs';
-import { toJunit } from './junit.mjs';
-import { toSarif } from './sarif.mjs';
+import { toJunit, toJunitExecutionError } from './junit.mjs';
+import { toSarif, toSarifExecutionError } from './sarif.mjs';
 
 const limit = 1024 * 1024;
 export class BundleCheckError extends Error {}
@@ -35,6 +35,20 @@ async function readArtifact(directory, name) {
 export async function checkBundle(directory, required) {
   if (!(await lstat(directory).catch(() => null))?.isDirectory()) {
     throw new BundleCheckError('Expected an existing local report directory');
+  }
+  // Only an absent JSON artifact and the exact two execution-error reports
+  // can establish a consistent incomplete run. Never infer a receiver verdict.
+  const jsonMissing = await lstat(join(directory, 'report.json')).then(() => false,
+    error => error.code === 'ENOENT');
+  if (jsonMissing) {
+    if (await readArtifact(directory, 'report.xml') !== toJunitExecutionError() + '\n') {
+      throw new BundleCheckError('report.xml does not match an execution-error bundle');
+    }
+    if (await readArtifact(directory, 'report.sarif') !== JSON.stringify(toSarifExecutionError(), null, 2) + '\n') {
+      throw new BundleCheckError('report.sarif does not match an execution-error bundle');
+    }
+    requireScenarios([], required);
+    return { bundleConsistent: true, executionSuccessful: false, coverage: [] };
   }
   const json = await readArtifact(directory, 'report.json');
   let result;

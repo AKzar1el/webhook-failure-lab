@@ -596,6 +596,15 @@ is not supported. No report is changed. This is a consistency check, not
 cryptographic provenance, independent receiver verification, or proof that
 the archived verdict accurately reflects external effects.
 
+For a run that ended with execution error, `check-bundle` can also distinguish
+the original two execution-error reports from a damaged archive. With no
+`report.json` and both exact execution-error artifacts present, it prints
+`{"bundleConsistent":true,"executionSuccessful":false,"coverage":[]}` and
+still exits 2. There is no receiver verdict or confirmed scenario coverage;
+`--require-scenario` therefore fails. Missing, modified, or mixed artifacts
+remain errors with a diagnostic on stderr and no JSON summary. CI must retain
+the nonzero exit code even for a consistent execution-error bundle.
+
 Copy [`examples/ci-report.mjs`](examples/ci-report.mjs) into your local CI
 integration, adapting the receiver lifecycle, observer and required scenario
 IDs. Collect the report artifact even on a failed verification step, without
