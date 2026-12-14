@@ -359,6 +359,30 @@ Conflicting modes or an execution/configuration error exit 2. These are
 declared synthetic local receiver policies, not a universal JSON schema or
 proof of external business effects.
 
+To verify recovery from ambiguous physical HTTP headers in one offline run:
+
+```sh
+node scripts/demo.mjs --wire-header-recovery
+node scripts/demo.mjs --wire-header-recovery --broken --report-dir wire-broken
+```
+
+The healthy run passes ten checks, including six physical-header probes:
+conflicting and identical duplicate event IDs, duplicate signed timestamps,
+duplicate signature fields, conflicting Content-Type, and conflicting
+Content-Encoding. Each rejected request must leave the observed count
+unchanged. A corrected same-ID request must commit once and its exact replay
+must add nothing. Repeated signature fields are distinct from supported
+multiple signature tokens in one field.
+
+The broken receiver reserves the ID when rejecting conflicting Content-Encoding
+fields. The final probe still returns `[400, 400, 200, 200]`, but the observed
+counts stay `[6, 6, 6, 6]` rather than `[6, 6, 7, 7]`. Only
+`duplicate_wire_content_encoding_retry` fails and the CLI exits 1. Its JSON,
+JUnit XML and SARIF evidence comes from one execution; retain it in CI.
+An execution/configuration error or conflicting mode exits 2. These checks
+model a strict synthetic receiver policy and observed local effects, not
+universal provider behavior or durable exactly-once processing.
+
 ### Try real local process recovery with the programmatic API
 
 ```sh
