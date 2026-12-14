@@ -6,6 +6,7 @@ import { runLab, validateLabConfig } from '../src/run.mjs';
 import { listScenarios, planScenarios, requireScenarios, ScenarioRequirementError } from '../src/scenario-plan.mjs';
 import { toSarif, toSarifExecutionError } from '../src/sarif.mjs';
 import { toJunit, toJunitExecutionError } from '../src/junit.mjs';
+import { checkBundle, BundleCheckError } from '../src/report-bundle.mjs';
 
 async function readStdinConfig() {
   if (process.stdin.isTTY) throw new Error('Configuration stdin requires piped JSON');
@@ -21,8 +22,9 @@ async function readStdinConfig() {
 
 function parseArguments(args) {
   const [command, path, ...flags] = args;
-  if (!path || !['check-config', 'run'].includes(command)) return null;
-  const checking = command === 'check-config';
+  if (!path || !['check-config', 'check-bundle', 'run'].includes(command)) return null;
+  const checking = command !== 'run';
+  const bundleChecking = command === 'check-bundle';
   let planning = false;
   let format;
   let output;
@@ -30,7 +32,7 @@ function parseArguments(args) {
   const required = [];
   for (let i = 0; i < flags.length; i++) {
     const flag = flags[i];
-    if (flag === '--plan' && checking && !planning) {
+    if (flag === '--plan' && checking && !bundleChecking && !planning) {
       planning = true;
     } else if (flag === '--format' && !checking && format === undefined) {
       format = flags[++i];
@@ -50,7 +52,7 @@ function parseArguments(args) {
     }
   }
   if (reportDir !== undefined && (format !== undefined || output !== undefined)) return null;
-  return { path, checking, planning, format: format ?? 'json', required, output, reportDir };
+  return { path, checking, bundleChecking, planning, format: format ?? 'json', required, output, reportDir };
 }
 
 async function checkReportOutput(path) {
@@ -112,10 +114,22 @@ async function main() {
     console.error('Usage: webhook-failure-lab run <local-config.json|-> [--format json|sarif|junit] [--output NEW_FILE] [--require-scenario ID]...\n' +
       '       webhook-failure-lab run <local-config.json|-> --report-dir NEW_DIR [--require-scenario ID]...\n' +
       '       webhook-failure-lab check-config <local-config.json|-> [--plan] [--require-scenario ID]...\n' +
+      '       webhook-failure-lab check-bundle <existing-report-dir> [--require-scenario ID]...\n' +
       '       webhook-failure-lab list-scenarios');
     return 2;
   }
-  const { path, checking, planning, format, required, output, reportDir } = parsed;
+  const { path, checking, bundleChecking, planning, format, required, output, reportDir } = parsed;
+  if (bundleChecking) {
+    try {
+      const summary = await checkBundle(path, required);
+      console.log(JSON.stringify(summary));
+      return summary.success ? 0 : 1;
+    } catch (error) {
+      console.error('Unable to check bundle: ' + (error instanceof BundleCheckError ||
+        error instanceof ScenarioRequirementError ? error.message : 'Invalid report bundle'));
+      return 2;
+    }
+  }
   if (reportDir !== undefined) {
     try {
       // Exclusive directory creation reserves the artifact namespace before HTTP.
