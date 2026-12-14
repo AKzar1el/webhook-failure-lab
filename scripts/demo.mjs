@@ -14,7 +14,7 @@ async function main(args) {
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--broken' && !broken) {
       broken = true;
-    } else if (['--lost-ack', '--timeouts', '--retry-matrix', '--concurrency', '--identity-conflicts', '--async-ack', '--key-rotation', '--tenant-isolation', '--version-order', '--resigned-retries', '--dependency-order', '--cached-auth'].includes(args[i]) &&
+    } else if (['--lost-ack', '--timeouts', '--retry-matrix', '--concurrency', '--identity-conflicts', '--async-ack', '--key-rotation', '--tenant-isolation', '--version-order', '--resigned-retries', '--dependency-order', '--cached-auth', '--gzip-recovery'].includes(args[i]) &&
         mode === undefined) {
       mode = args[i];
     } else if (args[i] === '--format' && format === undefined && reportDir === undefined &&
@@ -24,7 +24,7 @@ async function main(args) {
         args[i + 1] && !args[i + 1].startsWith('-')) {
       reportDir = args[++i];
     } else {
-      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack|--timeouts|--retry-matrix|--concurrency|--identity-conflicts|--async-ack|--key-rotation|--tenant-isolation|--version-order|--resigned-retries|--dependency-order|--cached-auth] [--format json|sarif|junit | --report-dir NEW_DIR]');
+      console.error('Usage: node scripts/demo.mjs [--broken] [--lost-ack|--timeouts|--retry-matrix|--concurrency|--identity-conflicts|--async-ack|--key-rotation|--tenant-isolation|--version-order|--resigned-retries|--dependency-order|--cached-auth|--gzip-recovery] [--format json|sarif|junit | --report-dir NEW_DIR]');
       return 2;
     }
   }
@@ -41,12 +41,13 @@ async function main(args) {
   const resignedRetries = mode === '--resigned-retries';
   const dependencyOrder = mode === '--dependency-order';
   const cachedAuth = mode === '--cached-auth';
+  const gzipRecovery = mode === '--gzip-recovery';
   const secret = `whsec_${randomBytes(32).toString('base64')}`;
   const previousSecret = keyRotation ? `whsec_${randomBytes(32).toString('base64')}` : undefined;
   const retiredSecret = keyRotation ? `whsec_${randomBytes(32).toString('base64')}` : undefined;
   const tenantBSecret = tenantIsolation ? `whsec_${randomBytes(32).toString('base64')}` : undefined;
   const receiver = await startMock({ secret, previousSecret, retiredSecret, tenantBSecret,
-    dedupe: lostAck || retryMatrix || concurrency || identityConflicts || asyncAck || keyRotation || tenantIsolation || versionOrder || resignedRetries || dependencyOrder || cachedAuth || !broken,
+    dedupe: lostAck || retryMatrix || concurrency || identityConflicts || asyncAck || keyRotation || tenantIsolation || versionOrder || resignedRetries || dependencyOrder || cachedAuth || gzipRecovery || !broken,
     unsafeForgetLostAckDedupe: lostAck && broken,
     unsafeForgetCommitted503Dedupe: retryMatrix && broken,
     unsafeCoalesceDistinctEvents: concurrency && broken,
@@ -57,7 +58,8 @@ async function main(args) {
     unsafeCommitStaleVersionBeforeReject: versionOrder && broken,
     unsafeRacyResignedDuplicate: resignedRetries && broken,
     unsafeReapplyDelayedCreation: dependencyOrder && broken,
-    unsafeCommitFutureDuplicateBeforeReject: cachedAuth && broken });
+    unsafeCommitFutureDuplicateBeforeReject: cachedAuth && broken,
+    unsafeCacheMalformedGzip: gzipRecovery && broken });
   let directory;
   let configWritten = false;
   try {
@@ -80,7 +82,9 @@ async function main(args) {
           delayedCreationReplayAfterActivation: true } : cachedAuth ?
         { ...receiver.config, rejectTamperedDuplicateSignature: true,
           rejectUnsignedCachedDuplicate: true, rejectStaleDuplicateSignature: true,
-          rejectFutureDuplicateSignature: true } : receiver.config;
+          rejectFutureDuplicateSignature: true } : gzipRecovery ?
+        { ...receiver.config, rejectOversizedGzipRetry: true,
+          rejectMalformedGzipRetry: true } : receiver.config;
     await writeFile(configPath, JSON.stringify(config), { flag: 'wx' });
     configWritten = true;
     const cli = fileURLToPath(new URL('../bin/wfl.mjs', import.meta.url));
@@ -115,6 +119,8 @@ async function main(args) {
         '--require-scenario', 'unsigned_cached_duplicate',
         '--require-scenario', 'stale_cached_duplicate_signature',
         '--require-scenario', 'future_cached_duplicate_signature');
+      if (gzipRecovery) cliArgs.push('--require-scenario', 'oversized_gzip_retry',
+        '--require-scenario', 'malformed_gzip_retry');
       const child = spawn(process.execPath, cliArgs, {
         env, stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true,
       });

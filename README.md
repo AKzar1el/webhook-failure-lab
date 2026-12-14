@@ -285,6 +285,27 @@ but its observed counts are `[5, 6]` instead of `[5, 5]`. Only
 `future_cached_duplicate_signature` fails, with exit 1. This is a local,
 synthetic receiver contract, not evidence of external exactly-once behavior.
 
+To demonstrate recovery after authenticated compressed payload rejection:
+
+```sh
+node scripts/demo.mjs --gzip-recovery
+node scripts/demo.mjs --gzip-recovery --broken --report-dir gzip-broken
+```
+
+The healthy run passes six checks, including the 1,024-byte inflated-size
+limit and two corrupt gzip streams followed by corrected same-ID retries.
+The size-limit check observes statuses `[413, 200, 200]` and counts
+`[1, 2, 2]`. The corruption check observes statuses `[400, 400, 200, 200]`
+and counts `[2, 2, 3, 3]`. Both checks require a corrected delivery to
+commit exactly one observed effect and its replay to add none.
+
+The deliberately broken receiver reserves the ID when rejecting corrupt gzip.
+HTTP statuses are unchanged, but the corrected retry is silently lost:
+counts become `[2, 2, 2, 2]`. Only `malformed_gzip_retry` fails with exit 1;
+the same execution's JSON, JUnit and SARIF bundle records the missing effect.
+Both scenarios are required. This is a bounded synthetic loopback contract,
+not proof of production decompression safety or external durable effects.
+
 `--report-dir NEW_DIR` works with any demo mode instead of `--format`. The
 actual CLI saves JSON, JUnit XML and SARIF evidence from the same execution;
 no stdout redirection or second receiver run is needed. Use a new directory
