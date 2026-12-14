@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, readdir, unlink, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { startMock } from '../src/mock.mjs';
 
@@ -77,6 +77,28 @@ test('CLI preserves existing report files and rejects unusable output before del
       }
       assert.equal(await readFile(output, 'utf8'), 'prior evidence');
       assert.deepEqual(JSON.parse(await readFile(configPath, 'utf8')), receiver.config);
+    } finally { await receiver.stop(); }
+  });
+});
+
+test('CLI rejects a directory-shaped output path before any receiver effect', async () => {
+  await withDirectory(async directory => {
+    const receiver = await startMock({ secret });
+    try {
+      const configPath = join(directory, 'lab.json');
+      await writeFile(configPath, JSON.stringify(receiver.config));
+      for (const format of ['json', 'junit', 'sarif']) {
+        for (const separator of new Set([sep, '/'])) {
+          const output = join(directory, `report-${format}`) + separator;
+          const result = await run('run', configPath, '--format', format, '--output', output);
+          const state = await fetch(receiver.config.observer).then(response => response.json());
+          assert.equal(state.processedCount, 0, 'invalid report path must not deliver events');
+          assert.equal(result.code, 2);
+          assert.equal(result.stdout, '');
+          assert.match(result.stderr, /Invalid report output/);
+        }
+      }
+      assert.deepEqual(await readdir(directory), ['lab.json']);
     } finally { await receiver.stop(); }
   });
 });
