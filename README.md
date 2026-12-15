@@ -505,6 +505,23 @@ The four baseline checks still pass. This uses the same real process-recovery
 controller and synthetic local state as the default example, not production
 workers or a claim of external exactly-once processing.
 
+To reproduce the opposite pre-commit defect (lost work rather than extra work):
+
+```sh
+node examples/crash-recovery.mjs --precommit-poison
+node examples/crash-recovery.mjs --precommit-poison --format junit > precommit-poison.xml
+node examples/crash-recovery.mjs --precommit-poison --format sarif > precommit-poison.sarif
+```
+
+This intentionally broken mode persists only the event's deduplication key
+before exiting. The replacement process loads the key and acknowledges all
+four signed retries and the final replay with HTTP 200, but never commits
+the missing effect. The same recovery scenario expects `[1, 1, 2, 2]` and
+observes `[1, 1, 1, 1]`; only that check fails, with exit 1 in every report
+format. This is a local process-exit demonstration of split effect/dedupe
+state, not a power-loss or database-transaction durability test. The mode
+cannot be combined with `--broken`, `--precommit-race` or `--ci-dir`.
+
 For a CI job covering both sides of the commit boundary, use a fresh report
 directory (its parent must exist):
 
