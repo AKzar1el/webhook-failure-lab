@@ -34,10 +34,12 @@ async function within(promise, milliseconds) {
   }
 }
 
-function launchReceiver(secret, statePath, { loseDedupe = false, raceOnRecovery = false } = {}) {
+function launchReceiver(secret, statePath, { loseDedupe = false, raceOnRecovery = false,
+  poisonDedupe = false } = {}) {
   const env = { WFL_TEST_SECRET: secret, WFL_TEST_STATE_PATH: statePath,
     WFL_TEST_CRASH_LOSE_DEDUPE: loseDedupe ? '1' : '0',
-    WFL_TEST_RACY_RECOVERY: raceOnRecovery ? '1' : '0' };
+    WFL_TEST_RACY_RECOVERY: raceOnRecovery ? '1' : '0',
+    WFL_TEST_PRECRASH_POISON_DEDUPE: poisonDedupe ? '1' : '0' };
   if (process.platform === 'win32' && process.env.SystemRoot) {
     env.SystemRoot = process.env.SystemRoot;
   }
@@ -72,7 +74,7 @@ async function stopReceiver(receiver) {
   }
 }
 
-async function verifyCrashRecovery({ broken, precommitRace }) {
+async function verifyCrashRecovery({ broken, precommitRace, precommitPoison = false }) {
   let directory, statePath, live, failure;
   let stage = 'temporary-state-setup';
   try {
@@ -80,7 +82,8 @@ async function verifyCrashRecovery({ broken, precommitRace }) {
     statePath = join(directory, 'durable.json');
     const secret = `whsec_${randomBytes(32).toString('base64')}`;
     stage = 'initial-receiver-readiness';
-    live = launchReceiver(secret, statePath, { loseDedupe: broken && !precommitRace });
+    live = launchReceiver(secret, statePath, { loseDedupe: broken && !precommitRace,
+      poisonDedupe: precommitPoison });
     const config = await readReady(live);
     // The runner never spawns or stops a process. This caller-owned controller
     // must establish the real crash, then return the new loopback configuration.
@@ -128,11 +131,13 @@ async function verifyCrashRecovery({ broken, precommitRace }) {
 function parseArgs(args) {
   let broken = false;
   let precommitRace = false;
+  let precommitPoison = false;
   let format;
   let ciDir;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--broken' && !broken) broken = true;
     else if (args[i] === '--precommit-race' && !precommitRace) precommitRace = true;
+    else if (args[i] === '--precommit-poison' && !precommitPoison) precommitPoison = true;
     else if (args[i] === '--format' && format === undefined &&
       ['json', 'junit', 'sarif'].includes(args[i + 1])) format = args[++i];
     else if (args[i] === '--ci-dir' && ciDir === undefined &&
@@ -140,7 +145,9 @@ function parseArgs(args) {
     else return null;
   }
   if (ciDir !== undefined && (precommitRace || format !== undefined)) return null;
-  return { broken, precommitRace, ciDir, format: format ?? 'json' };
+  if (precommitPoison && (broken || precommitRace || ciDir !== undefined)) return null;
+  return { broken, precommitRace: precommitRace || precommitPoison, precommitPoison,
+    ciDir, format: format ?? 'json' };
 }
 
 async function runCiMatrix({ ciDir, broken }) {
@@ -171,7 +178,7 @@ async function runCiMatrix({ ciDir, broken }) {
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (!options) {
-    console.error('Usage: node examples/crash-recovery.mjs [--broken] [--precommit-race] [--format json|junit|sarif] or [--broken] --ci-dir <new-directory>');
+    console.error('Usage: node examples/crash-recovery.mjs [--broken] [--precommit-race] [--format json|junit|sarif] or --precommit-poison [--format json|junit|sarif] or [--broken] --ci-dir <new-directory>');
     return 2;
   }
   try {
