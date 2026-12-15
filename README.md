@@ -1550,6 +1550,21 @@ node examples/retention-window.mjs --broken --format junit > retention.xml
 node examples/retention-window.mjs --broken --format sarif > retention.sarif
 ```
 
+For CI, export all three formats from a **single** synthetic-clock run instead
+of executing the receiver separately for each format. Use a new directory:
+
+```sh
+node examples/retention-window.mjs --report-dir retention-healthy
+node bin/wfl.mjs check-bundle retention-healthy --require-scenario retention_boundary_stale_replay
+node examples/retention-window.mjs --broken --report-dir retention-broken
+node bin/wfl.mjs check-bundle retention-broken --require-scenario retention_boundary_stale_replay
+```
+
+The broken example and its consistent bundle check both exit 1. Archive the
+directory even on a failed verdict; existing report directories are never
+overwritten. An execution error exits 2 and, if the directory was reserved,
+attempts to save only JUnit and SARIF execution-error reports, not a JSON verdict.
+
 The independent loopback receiver uses a 60-second deduplication window and
 the runner advances only its synthetic clock, with no real five-minute wait.
 The healthy run passes all five checks: the retention probe receives

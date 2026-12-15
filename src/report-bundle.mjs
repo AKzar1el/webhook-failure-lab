@@ -1,4 +1,4 @@
-import { lstat, open } from 'node:fs/promises';
+import { lstat, open, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { listScenarios, requireScenarios } from './scenario-plan.mjs';
 import { snapshotVerdicts } from './report-verdict.mjs';
@@ -8,6 +8,26 @@ import { uniqueTopLevelFields } from './json-fields.mjs';
 
 const limit = 1024 * 1024;
 export class BundleCheckError extends Error {}
+
+// The caller reserves a fresh directory before executing a receiver. Exclusive
+// writes preserve existing evidence even if a file appears during execution.
+export async function writeReportBundle(directory, result) {
+  const reports = result === undefined ? [
+    ['report.xml', toJunitExecutionError()],
+    ['report.sarif', JSON.stringify(toSarifExecutionError(), null, 2)],
+  ] : [
+    ['report.json', JSON.stringify(result, null, 2)],
+    ['report.xml', toJunit(result)],
+    ['report.sarif', JSON.stringify(toSarif(result), null, 2)],
+  ];
+  let saved = true;
+  for (const [file, report] of reports) {
+    try {
+      await writeFile(join(directory, file), report + '\n', { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    } catch { saved = false; }
+  }
+  return saved;
+}
 
 async function readBoundedFile(path, name) {
   try {
