@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
 import { mkdtemp, mkdir, readFile, readdir, unlink, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,9 +48,11 @@ for (const broken of [false, true]) {
     const receiver = await startMock({ secret, unsafeAcceptDuplicateDataKey: broken });
     try {
       await writeFile(config, JSON.stringify({ ...receiver.config, rejectDuplicateJsonDataKey: true }));
-      const planned = await run('check-config', config, '--plan');
+      const planned = await run('check-config', config, '--plan', '--output', plan,
+        '--require-scenario', 'duplicate_json_data_key_retry');
       assert.equal(planned.code, 0, planned.stderr);
-      await writeFile(plan, planned.stdout);
+      assert.equal(planned.stdout, '');
+      assert.equal(planned.stderr, '');
       const result = await run('run', config, '--report-dir', directory,
         '--match-plan', plan, '--require-scenario', 'duplicate_json_data_key_retry');
       assert.equal(result.code, broken ? 1 : 0, result.stderr);
@@ -172,6 +175,54 @@ for (const broken of [false, true]) {
     }
   });
 }
+
+test('direct plan export is offline, UTF-8, and never replaces an existing artifact', async t => {
+  const { root, config, plan } = await fixture(t);
+  let requests = 0;
+  const server = createServer((_request, response) => {
+    requests++;
+    response.writeHead(503).end();
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const input = JSON.stringify({ endpoint: `${base}/webhook`, observer: `${base}/state`,
+      concurrentDuplicateDeliveries: 2, metadata: { note: 'PRIVATE_PLAN_INPUT' } });
+    await writeFile(config, input);
+    const flags = ['--plan', '--require-scenario', 'concurrent_duplicate_delivery'];
+    const stdoutPlan = await run('check-config', config, ...flags);
+    assert.equal(stdoutPlan.code, 0, stdoutPlan.stderr);
+    const exported = await run('check-config', config, '--output', plan, ...flags);
+    assert.equal(exported.code, 0, exported.stderr);
+    assert.equal(exported.stdout + exported.stderr, '');
+    const contents = await readFile(plan, 'utf8');
+    assert.equal(contents, stdoutPlan.stdout);
+    assert.equal(contents.charCodeAt(0), 0x7b);
+    assert.doesNotMatch(contents, /whsec_|127\.0\.0\.1|PRIVATE_PLAN_INPUT/);
+    for (const target of [plan, config, join(root, 'missing-parent', 'plan.json')]) {
+      const rejected = await run('check-config', config, '--plan', '--output', target);
+      assert.equal(rejected.code, 2);
+      assert.equal(rejected.stdout, '');
+      assert.match(rejected.stderr, /Invalid plan output/);
+    }
+    assert.equal(await readFile(plan, 'utf8'), contents);
+    assert.equal(await readFile(config, 'utf8'), input);
+    await unlink(plan);
+    const missing = await run('check-config', config, '--plan', '--output', plan,
+      '--require-scenario', 'retry_after_rate_limit');
+    assert.equal(missing.code, 2);
+    assert.match(missing.stderr, /Required scenario/);
+    assert.equal(missing.stdout, '');
+    await assert.rejects(readFile(plan), { code: 'ENOENT' });
+    await writeFile(config, 'PRIVATE_PLAN_INPUT');
+    const invalid = await run('check-config', config, '--plan', '--output', plan);
+    assert.equal(invalid.code, 2);
+    assert.equal(invalid.stdout, '');
+    assert.doesNotMatch(invalid.stderr, /PRIVATE_PLAN_INPUT/);
+    await assert.rejects(readFile(plan), { code: 'ENOENT' });
+    assert.equal(requests, 0);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
 
 test('run rejects stale or invalid scenario plans before receiver effects', async t => {
   const { config, plan, directory } = await fixture(t);
