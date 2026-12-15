@@ -1,11 +1,51 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, readdir, rmdir, unlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 const run = (...args) => promisify(execFile)(process.execPath,
   ['examples/retention-window.mjs', ...args], { timeout: 15000 });
 const privateData = /whsec_|webhook-signature|127\.0\.0\.1/;
+
+for (const broken of [false, true]) {
+  test(`retention example exports one ${broken ? 'failed' : 'passing'} run for offline CI`, async t => {
+    const root = await mkdtemp(join(tmpdir(), 'wfl-retention-bundle-'));
+    const directory = join(root, 'retention evidence');
+    const files = ['report.json', 'report.sarif', 'report.xml'];
+    const absent = error => { if (error.code !== 'ENOENT') throw error; };
+    t.after(async () => {
+      for (const file of files) await unlink(join(directory, file)).catch(absent);
+      await rmdir(directory).catch(absent);
+      await rmdir(root);
+    });
+    const args = ['--report-dir', directory, ...(broken ? ['--broken'] : [])];
+    const result = await run(...args).then(value => ({ ...value, code: 0 }), error => error);
+    assert.equal(result.code, broken ? 1 : 0, result.stderr);
+    assert.equal(result.stdout, '');
+    assert.equal(result.stderr, '');
+    assert.deepEqual((await readdir(directory)).sort(), files);
+    const artifacts = await Promise.all(files.map(file => readFile(join(directory, file), 'utf8')));
+    const report = JSON.parse(artifacts[0]);
+    assert.equal(report.success, !broken);
+    assert.equal(report.scenarios.length, 5);
+    const scenario = report.scenarios.at(-1);
+    assert.equal(scenario.scenario, 'retention_boundary_stale_replay');
+    assert.deepEqual(scenario.httpStatuses, [200, 200, 401]);
+    assert.deepEqual(scenario.observedCounts, broken ? [2, 3, 3] : [2, 2, 2]);
+    assert.equal(scenario.passed, !broken);
+    const check = await promisify(execFile)(process.execPath, ['bin/wfl.mjs', 'check-bundle', directory,
+      '--require-scenario', 'retention_boundary_stale_replay'], { timeout: 15000 })
+      .then(value => ({ ...value, code: 0 }), error => error);
+    assert.equal(check.code, broken ? 1 : 0, check.stderr);
+    assert.deepEqual(JSON.parse(check.stdout), { bundleConsistent: true, success: !broken, coverage: report.coverage });
+    for (const artifact of artifacts) assert.doesNotMatch(artifact, privateData);
+    await assert.rejects(run(...args), error => error.code === 2 && error.stdout === '');
+    assert.deepEqual(await Promise.all(files.map(file => readFile(join(directory, file), 'utf8'))), artifacts);
+  });
+}
 
 test('retention example exercises the boundary with a synthetic clock', async () => {
   const { stdout, stderr } = await run();
@@ -52,7 +92,9 @@ test('premature eviction is detected in each CI report format', async () => {
 
 test('retention example rejects invalid arguments without starting a receiver', async () => {
   for (const args of [['--unknown'], ['--format'], ['--format', 'xml'],
-    ['--broken', '--broken'], ['--format', 'json', '--format', 'junit']]) {
+    ['--broken', '--broken'], ['--format', 'json', '--format', 'junit'],
+    ['--report-dir'], ['--report-dir', '--broken'],
+    ['--report-dir', 'unused', '--format', 'json'], ['--report-dir', 'unused', '--report-dir', 'unused2']]) {
     await assert.rejects(run(...args), error => {
       assert.equal(error.code, 2);
       assert.equal(error.stdout, '');

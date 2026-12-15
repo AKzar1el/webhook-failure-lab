@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, sep } from 'node:path';
+import { dirname, sep } from 'node:path';
 import { uniqueTopLevelFields } from '../src/json-fields.mjs';
 import { runLab, validateLabConfig } from '../src/run.mjs';
 import { listScenarios, planScenarios, requireScenarios, ScenarioRequirementError } from '../src/scenario-plan.mjs';
 import { toSarif, toSarifExecutionError } from '../src/sarif.mjs';
 import { toJunit, toJunitExecutionError } from '../src/junit.mjs';
-import { checkBundle, matchCoverage, BundleCheckError } from '../src/report-bundle.mjs';
+import { checkBundle, matchCoverage, writeReportBundle, BundleCheckError } from '../src/report-bundle.mjs';
 
 async function readStdinConfig() {
   if (process.stdin.isTTY) throw new Error('Configuration stdin requires piped JSON');
@@ -91,20 +91,8 @@ async function emitReport(report, output, label = 'report') {
 }
 
 async function emitBundle(directory, result) {
-  // Serialize one completed result, not three separate receiver executions.
-  // An incomplete run has execution-error artifacts but no JSON verdict.
-  const reports = result === undefined ? [
-    ['report.xml', toJunitExecutionError()],
-    ['report.sarif', JSON.stringify(toSarifExecutionError(), null, 2)],
-  ] : [
-    ['report.json', JSON.stringify(result, null, 2)],
-    ['report.xml', toJunit(result)],
-    ['report.sarif', JSON.stringify(toSarif(result), null, 2)],
-  ];
-  let saved = true;
-  for (const [file, report] of reports) {
-    if (!await emitReport(report, join(directory, file))) saved = false;
-  }
+  const saved = await writeReportBundle(directory, result);
+  if (!saved) console.error('Unable to save report output: use a new writable file path');
   return saved;
 }
 
