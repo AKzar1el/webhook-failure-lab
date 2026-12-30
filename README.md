@@ -2012,4 +2012,4 @@ processed-count adapter and an intentional 202 asynchronous response.
 
 ## Product direction
 
-Differentiate from capture/replay tools by testing **correctness of committed effects** under fault scenarios. A future paid offering could include shared reports or integration policy checks, but no pricing or market demand has been established.
+The lab focuses on **correctness of observable committed effects** under fault scenarios. It complements capture and replay tools by checking what the receiver actually does in the controlled test.
